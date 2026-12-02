@@ -8,13 +8,21 @@ import {
   Play,
   Sliders,
 } from 'lucide-react';
+import { getEmployees } from '../../api/employees.api';
+import { getAdminOverview } from '../../api/records.api';
 import {
   BASELINE_DISTRIBUTION_SETTINGS,
   runSports369Distribution,
   updateAutomaticDistribution,
 } from '../../api/settings.api';
+import { ConfirmSports369DistributionModal } from '../../components/modals/ConfirmSports369DistributionModal';
+import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
-import type { Sports369DistributionRunResponse } from '../../types';
+import type {
+  Employee,
+  Sports369DistributionEmployeeSummary,
+  Sports369DistributionRunResponse,
+} from '../../types';
 import { formatNumber } from '../../utils/formatters';
 
 const STRATEGY_LABELS: Record<string, string> = {
@@ -25,7 +33,32 @@ function formatTimeShort(timeStr: string): string {
   return timeStr.length >= 5 ? timeStr.slice(0, 5) : timeStr;
 }
 
+function getNumericField(
+  result: Sports369DistributionRunResponse,
+  keys: string[]
+): number | undefined {
+  for (const key of keys) {
+    const val = result[key];
+    if (typeof val === 'number' && !Number.isNaN(val)) {
+      return val;
+    }
+    if (typeof val === 'string' && val.trim() !== '' && !Number.isNaN(Number(val))) {
+      return Number(val);
+    }
+  }
+  return undefined;
+}
+
+function getDistributionEntries(
+  result: Sports369DistributionRunResponse
+): Sports369DistributionEmployeeSummary[] {
+  if (Array.isArray(result.employees)) return result.employees;
+  if (Array.isArray(result.assignments)) return result.assignments;
+  return [];
+}
+
 export function DistributionSettingsPage() {
+  const { isAdmin } = useAuth();
   const { showToast } = useToast();
 
   const [automaticEnabled, setAutomaticEnabled] = useState<boolean>(
@@ -35,13 +68,15 @@ export function DistributionSettingsPage() {
   const [togglingAutomatic, setTogglingAutomatic] = useState(false);
   const [toggleError, setToggleError] = useState<string | null>(null);
 
+  const [confirmRunOpen, setConfirmRunOpen] = useState(false);
   const [runningSports369, setRunningSports369] = useState(false);
   const [runError, setRunError] = useState<string | null>(null);
   const [lastRunResult, setLastRunResult] =
     useState<Sports369DistributionRunResponse | null>(null);
+  const [refreshedEmployees, setRefreshedEmployees] = useState<Employee[] | null>(null);
 
   const handleToggleAutomatic = async () => {
-    if (togglingAutomatic) return;
+    if (!isAdmin || togglingAutomatic) return;
     const nextEnabled = !automaticEnabled;
     setTogglingAutomatic(true);
     setToggleError(null);
@@ -75,19 +110,39 @@ export function DistributionSettingsPage() {
     }
   };
 
-  const handleRunSports369 = async () => {
-    if (runningSports369) return;
+  const handleConfirmRunSports369 = async () => {
+    if (!isAdmin || runningSports369) return;
     setRunningSports369(true);
     setRunError(null);
 
     try {
       const result = await runSports369Distribution();
       setLastRunResult(result);
+      setConfirmRunOpen(false);
+
+      const [employeesRes] = await Promise.allSettled([
+        getEmployees({ status: 'active', per_page: 100 }),
+        getAdminOverview({ period: '30d' }),
+      ]);
+
+      if (employeesRes.status === 'fulfilled') {
+        setRefreshedEmployees(employeesRes.value.data);
+      }
+
+      const assignedCount = getNumericField(result, [
+        'assigned_count',
+        'distributed_count',
+        'records_assigned',
+      ]);
+
       showToast({
         variant: 'success',
         title: 'Sports369 distribution completed',
         description:
-          result.message || 'Sports369 record distribution run was triggered successfully.',
+          result.message ||
+          (assignedCount !== undefined
+            ? `${formatNumber(assignedCount)} record(s) assigned across active employees.`
+            : 'Sports369 record distribution completed.'),
       });
     } catch (err) {
       const message =
@@ -106,6 +161,26 @@ export function DistributionSettingsPage() {
   };
 
   const settings = BASELINE_DISTRIBUTION_SETTINGS;
+
+  const assignedCount = lastRunResult
+    ? getNumericField(lastRunResult, [
+        'assigned_count',
+        'distributed_count',
+        'records_assigned',
+      ])
+    : undefined;
+  const eligibleCount = lastRunResult
+    ? getNumericField(lastRunResult, ['eligible_count'])
+    : undefined;
+  const skippedCount = lastRunResult
+    ? getNumericField(lastRunResult, ['skipped_count'])
+    : undefined;
+  const remainingCount = lastRunResult
+    ? getNumericField(lastRunResult, ['remaining_unassigned_count'])
+    : undefined;
+  const employeeDistributionEntries = lastRunResult
+    ? getDistributionEntries(lastRunResult)
+    : [];
 
   return (
     <div className="space-y-6 max-w-4xl">
@@ -150,11 +225,11 @@ export function DistributionSettingsPage() {
                   role="switch"
                   aria-checked={automaticEnabled}
                   aria-label="Toggle automatic distribution"
-                  disabled={togglingAutomatic}
+                  disabled={!isAdmin || togglingAutomatic}
                   onClick={handleToggleAutomatic}
                   className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#3979EF] ${
                     automaticEnabled ? 'bg-[#3979EF]' : 'bg-[#CBD5E1]'
-                  } ${togglingAutomatic ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'}`}
+                  } ${!isAdmin || togglingAutomatic ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'}`}
                 >
                   <span
                     className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow-xs transform transition duration-200 ${
@@ -190,67 +265,115 @@ export function DistributionSettingsPage() {
             </div>
           </div>
 
-          {/* Manual Sports369 Distribution Run */}
-          <div className="bg-white rounded-2xl border border-[#E5EAF2] p-5 shadow-[0_2px_10px_rgba(23,36,58,0.03)] flex flex-col justify-between">
-            <div>
-              <div className="flex items-center gap-2 mb-1.5">
-                <Play className="w-4 h-4 text-[#3979EF]" />
-                <h3 className="font-display text-[15px] font-semibold text-[#17243A]">
-                  Sports369 distribution run
-                </h3>
-              </div>
-              <p className="text-[13px] text-[#718096] leading-relaxed">
-                Immediately trigger backend allocation for eligible Sports369 records across active employees.
-              </p>
-
-              {runError && (
-                <div className="mt-3 rounded-xl border border-[#DC5656]/25 bg-[#FEF2F2] px-3 py-2 flex items-start gap-2 text-[12px] text-[#B91C1C]">
-                  <AlertCircle className="w-3.5 h-3.5 mt-0.5 shrink-0" />
-                  <span>{runError}</span>
+          {/* Manual Sports369 Distribution Run (Administrators only) */}
+          {isAdmin && (
+            <div className="bg-white rounded-2xl border border-[#E5EAF2] p-5 shadow-[0_2px_10px_rgba(23,36,58,0.03)] flex flex-col justify-between">
+              <div>
+                <div className="flex items-center gap-2 mb-1.5">
+                  <Play className="w-4 h-4 text-[#3979EF]" />
+                  <h3 className="font-display text-[15px] font-semibold text-[#17243A]">
+                    Sports369 distribution run
+                  </h3>
                 </div>
-              )}
+                <p className="text-[13px] text-[#718096] leading-relaxed">
+                  Distribute eligible unassigned Sports369 records across active employees according to amount-group rules and queue limits.
+                </p>
 
-              {lastRunResult && !runError && (
-                <div className="mt-3 rounded-xl border border-[#16A36A]/25 bg-[#ECFDF5] px-3 py-2 flex items-start gap-2 text-[12px] text-[#15803D]">
-                  <CheckCircle2 className="w-3.5 h-3.5 mt-0.5 shrink-0" />
-                  <div>
-                    <p className="font-medium">
-                      {lastRunResult.message || 'Distribution run completed.'}
-                    </p>
-                    {(lastRunResult.distributed_count !== undefined ||
-                      lastRunResult.assigned_count !== undefined ||
-                      lastRunResult.skipped_count !== undefined) && (
-                      <p className="mt-0.5 text-[11.5px] tabular-nums">
-                        {lastRunResult.distributed_count !== undefined &&
-                          `Distributed: ${formatNumber(lastRunResult.distributed_count)} `}
-                        {lastRunResult.assigned_count !== undefined &&
-                          `Assigned: ${formatNumber(lastRunResult.assigned_count)} `}
-                        {lastRunResult.skipped_count !== undefined &&
-                          `Skipped: ${formatNumber(lastRunResult.skipped_count)}`}
+                {runError && (
+                  <div
+                    role="alert"
+                    className="mt-3 rounded-xl border border-[#DC5656]/25 bg-[#FEF2F2] px-3 py-2 flex items-start gap-2 text-[12px] text-[#B91C1C]"
+                  >
+                    <AlertCircle className="w-3.5 h-3.5 mt-0.5 shrink-0" />
+                    <span>{runError}</span>
+                  </div>
+                )}
+
+                {lastRunResult && !runError && (
+                  <div className="mt-3 rounded-xl border border-[#16A36A]/25 bg-[#ECFDF5] px-3.5 py-2.5 space-y-1.5 text-[12px] text-[#15803D]">
+                    <div className="flex items-start gap-2">
+                      <CheckCircle2 className="w-3.5 h-3.5 mt-0.5 shrink-0" />
+                      <div className="min-w-0 flex-1">
+                        <p className="font-semibold">
+                          {lastRunResult.message || 'Sports369 distribution completed.'}
+                        </p>
+                        {(assignedCount !== undefined ||
+                          eligibleCount !== undefined ||
+                          skippedCount !== undefined ||
+                          remainingCount !== undefined ||
+                          lastRunResult.work_date ||
+                          lastRunResult.status) && (
+                          <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[11.5px] tabular-nums">
+                            {assignedCount !== undefined && (
+                              <span>Records assigned: {formatNumber(assignedCount)}</span>
+                            )}
+                            {eligibleCount !== undefined && (
+                              <span>Eligible: {formatNumber(eligibleCount)}</span>
+                            )}
+                            {skippedCount !== undefined && (
+                              <span>Skipped: {formatNumber(skippedCount)}</span>
+                            )}
+                            {remainingCount !== undefined && (
+                              <span>Remaining unassigned: {formatNumber(remainingCount)}</span>
+                            )}
+                            {lastRunResult.work_date && (
+                              <span>Work date: {String(lastRunResult.work_date)}</span>
+                            )}
+                            {lastRunResult.status && (
+                              <span>Status: {String(lastRunResult.status)}</span>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {employeeDistributionEntries.length > 0 && (
+                      <ul className="pl-5 pt-1 border-t border-[#16A36A]/15 space-y-0.5 text-[11.5px] tabular-nums">
+                        {employeeDistributionEntries.map((entry, idx) => (
+                          <li key={entry.employee_id ?? idx}>
+                            {entry.employee_name ||
+                              entry.name ||
+                              `Employee #${entry.employee_id ?? idx + 1}`}
+                            {entry.assigned_count !== undefined &&
+                              `: ${formatNumber(entry.assigned_count)} assigned`}
+                            {entry.pending_count !== undefined &&
+                              ` (${formatNumber(entry.pending_count)} active)`}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+
+                    {refreshedEmployees && (
+                      <p className="pl-5 text-[11px] text-[#166534] tabular-nums">
+                        Queue counts refreshed across {formatNumber(refreshedEmployees.length)} active{' '}
+                        {refreshedEmployees.length === 1 ? 'employee' : 'employees'}.
                       </p>
                     )}
                   </div>
-                </div>
-              )}
-            </div>
-
-            <div className="mt-4 pt-3.5 border-t border-[#E5EAF2] flex items-center justify-between gap-3">
-              <span className="text-[12.5px] text-[#718096]">Manual batch trigger</span>
-              <button
-                type="button"
-                onClick={handleRunSports369}
-                disabled={runningSports369}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#3979EF] text-white text-[13px] font-medium hover:bg-[#2C67D6] disabled:opacity-60 transition-colors cursor-pointer whitespace-nowrap"
-              >
-                {runningSports369 ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <Play className="w-3.5 h-3.5" />
                 )}
-                <span>{runningSports369 ? 'Running...' : 'Run Sports369 Distribution'}</span>
-              </button>
+              </div>
+
+              <div className="mt-4 pt-3.5 border-t border-[#E5EAF2] flex items-center justify-between gap-3">
+                <span className="text-[12.5px] text-[#718096]">Manual batch trigger</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRunError(null);
+                    setConfirmRunOpen(true);
+                  }}
+                  disabled={runningSports369}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#3979EF] text-white text-[13px] font-medium hover:bg-[#2C67D6] disabled:opacity-60 disabled:cursor-not-allowed transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  {runningSports369 ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Play className="w-3.5 h-3.5" />
+                  )}
+                  <span>{runningSports369 ? 'Distributing...' : 'Run Sports369 Distribution'}</span>
+                </button>
+              </div>
             </div>
-          </div>
+          )}
 
           {/* Assignment Strategy */}
           <div className="bg-white rounded-2xl border border-[#E5EAF2] p-5 shadow-[0_2px_10px_rgba(23,36,58,0.03)] flex flex-col justify-between">
@@ -316,6 +439,21 @@ export function DistributionSettingsPage() {
           </div>
         </div>
       </div>
+
+      {isAdmin && (
+        <ConfirmSports369DistributionModal
+          open={confirmRunOpen}
+          submitting={runningSports369}
+          error={runError}
+          onCancel={() => {
+            if (!runningSports369) {
+              setConfirmRunOpen(false);
+              setRunError(null);
+            }
+          }}
+          onConfirm={handleConfirmRunSports369}
+        />
+      )}
     </div>
   );
 }

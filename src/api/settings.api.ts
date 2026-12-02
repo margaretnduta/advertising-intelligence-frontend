@@ -33,13 +33,29 @@ export async function updateAutomaticDistribution(
 
 export async function runSports369Distribution(): Promise<Sports369DistributionRunResponse> {
   const raw = await apiRequest<
-    Sports369DistributionRunResponse | { data: Sports369DistributionRunResponse }
+    | Sports369DistributionRunResponse
+    | { data: Sports369DistributionRunResponse; message?: string }
   >('/admin/distribution/sports369/run', {
     method: 'POST',
   });
 
-  if (raw && typeof raw === 'object' && 'data' in raw && raw.data) {
-    return raw.data;
+  if (
+    raw &&
+    typeof raw === 'object' &&
+    'data' in raw &&
+    raw.data &&
+    typeof raw.data === 'object'
+  ) {
+    const nested = raw.data as Sports369DistributionRunResponse;
+    const topLevelMessage =
+      typeof (raw as { message?: unknown }).message === 'string'
+        ? (raw as { message: string }).message
+        : undefined;
+
+    return {
+      ...nested,
+      ...(topLevelMessage && !nested.message ? { message: topLevelMessage } : {}),
+    };
   }
 
   return (raw && typeof raw === 'object' ? raw : {}) as Sports369DistributionRunResponse;

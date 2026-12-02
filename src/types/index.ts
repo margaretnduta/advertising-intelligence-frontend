@@ -222,12 +222,29 @@ export interface AutomaticDistributionResponse {
   updated_at?: string | null;
 }
 
+export interface Sports369DistributionEmployeeSummary {
+  employee_id?: number;
+  employee_name?: string;
+  name?: string;
+  assigned_count?: number;
+  pending_count?: number;
+}
+
 export interface Sports369DistributionRunResponse {
   message?: string;
   distributed_count?: number;
   assigned_count?: number;
+  records_assigned?: number;
   skipped_count?: number;
+  eligible_count?: number;
+  remaining_unassigned_count?: number;
+  work_date?: string;
   status?: string;
+  summary?: Record<string, unknown> | null;
+  details?: Record<string, unknown> | null;
+  employees?: Sports369DistributionEmployeeSummary[];
+  assignments?: Sports369DistributionEmployeeSummary[];
+  [key: string]: unknown;
 }
 
 export interface AuditLogEntry {
