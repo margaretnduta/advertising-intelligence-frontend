@@ -10,6 +10,7 @@ import {
   ListTodo,
   Settings,
   ShieldCheck,
+  UploadCloud,
   UserCircle,
   Users,
   type LucideIcon,
@@ -51,6 +52,13 @@ export const ADMIN_NAV_ITEMS: NavItem[] = [
     icon: ClipboardCheck,
     section: 'main',
     breadcrumb: 'Operations / Assignments',
+  },
+  {
+    label: 'Import & Distribution',
+    path: '/admin/import-distribution',
+    icon: UploadCloud,
+    section: 'main',
+    breadcrumb: 'Pipelines / Import & Distribution',
   },
   {
     label: 'Ingestion Runs',

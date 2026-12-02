@@ -271,7 +271,7 @@ export function AssignmentsPage() {
                           <span className="text-[#CBD5E1]">·</span>
                           {emp.queue_error ? (
                             <span className="text-[#DC5656] font-medium">
-                              Queue error
+                              Unavailable
                             </span>
                           ) : (
                             <span className="font-mono text-[#526075]">

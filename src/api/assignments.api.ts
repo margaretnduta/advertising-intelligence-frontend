@@ -1,4 +1,4 @@
-import { apiRequest, normalizePaginatedResponse } from './client';
+import { apiRequest, normalizePaginatedResponse, toUserFriendlyErrorMessage } from './client';
 import {
   getAdminEmployeeDashboard,
   getAdminEmployeeWorkQueue,
@@ -303,9 +303,7 @@ export async function getAggregatedAssignmentsOverview(): Promise<AggregatedAssi
     const activeQueueCount = queueSucceeded ? queueResult.value.total : undefined;
     const queueErrorMessage =
       queueResult.status === 'rejected'
-        ? queueResult.reason instanceof Error
-          ? queueResult.reason.message
-          : 'Unable to load work queue.'
+        ? toUserFriendlyErrorMessage(queueResult.reason, 'Unable to load work queue.')
         : null;
 
     if (queueErrorMessage) {

@@ -21,6 +21,7 @@ import { IntelligenceRecordsPage } from '../pages/admin/IntelligenceRecordsPage'
 import { MarketedArchivePage } from '../pages/admin/MarketedArchivePage';
 import { MarketingActivityPage } from '../pages/admin/MarketingActivityPage';
 import { OverviewPage } from '../pages/admin/OverviewPage';
+import { Sports369ImportDistributionPage } from '../pages/admin/Sports369ImportDistributionPage';
 import { EmployeeAccountPage } from '../pages/employee/EmployeeAccountPage';
 import { EmployeeCallArchivePage } from '../pages/employee/EmployeeCallArchivePage';
 import { EmployeeDashboardPage } from '../pages/employee/EmployeeDashboardPage';
@@ -83,6 +84,10 @@ export function AppRoutes() {
           <Route path="/admin/employees" element={<EmployeesPage />} />
           <Route path="/admin/employees/:id" element={<EmployeeDetailsPage />} />
           <Route path="/admin/assignments" element={<AssignmentsPage />} />
+          <Route
+            path="/admin/import-distribution"
+            element={<Sports369ImportDistributionPage />}
+          />
           <Route path="/admin/ingestion-runs" element={<IngestionRunsPage />} />
           <Route
             path="/admin/marketing-activity"

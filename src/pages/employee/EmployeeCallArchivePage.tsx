@@ -3,19 +3,23 @@ import {
   CalendarClock,
   Eye,
   History,
-  Info,
   Phone,
   PhoneCall,
   PhoneOff,
   Search,
 } from 'lucide-react';
 import {
-  getEmployeeWorkQueue,
+  CALL_ARCHIVE_OUTCOME_FILTERS,
+  filterCallArchiveItems,
+  getAdminEmployeeCallArchive,
+  getEmployeeCallArchive,
+} from '../../api/archive.api';
+import {
   markAssignmentMarketed,
   recordEmployeeCallAttempt,
 } from '../../api/assignments.api';
+import { toUserFriendlyErrorMessage } from '../../api/client';
 import {
-  getAdminEmployeeWorkQueue,
   markAdminEmployeeAssignmentMarketed,
   recordAdminEmployeeCallAttempt,
 } from '../../api/employees.api';
@@ -35,7 +39,6 @@ import type {
 } from '../../types';
 import {
   buildTelHref,
-  formatCallStatusLabel,
   formatNairobiDateTime,
   formatNumber,
 } from '../../utils/formatters';
@@ -44,76 +47,6 @@ export interface EmployeeCallArchivePageProps {
   employeeId?: number | string;
   employeeName?: string;
   onQueueUpdated?: () => void;
-}
-
-const CONTACTED_OUTCOMES = new Set([
-  'no_answer',
-  'busy',
-  'callback',
-  'callback_requested',
-  'callback_required',
-  'callback_scheduled',
-  'voicemail',
-  'unreachable',
-  'wrong_number',
-  'not_interested',
-  'reached',
-  'interested',
-  'answered',
-]);
-
-const CALLBACK_OUTCOME_ALIASES = new Set([
-  'callback',
-  'callback_requested',
-  'callback_required',
-  'callback_scheduled',
-]);
-
-const ARCHIVE_OUTCOME_FILTERS = [
-  { value: '', label: 'All Contacted Outcomes' },
-  { value: 'no_answer', label: 'No Answer' },
-  { value: 'busy', label: 'Busy' },
-  { value: 'callback', label: 'Callback Requested' },
-  { value: 'voicemail', label: 'Voicemail' },
-  { value: 'unreachable', label: 'Unreachable' },
-  { value: 'wrong_number', label: 'Wrong Number' },
-  { value: 'not_interested', label: 'Not Interested' },
-  { value: 'reached', label: 'Reached' },
-  { value: 'interested', label: 'Interested' },
-  { value: 'answered', label: 'Answered' },
-] as const;
-
-function getEffectiveOutcome(item: EmployeeQueueItem): string {
-  return (item.call_outcome || item.call_status || '').toLowerCase().trim();
-}
-
-function isMarketedOrCompleted(item: EmployeeQueueItem | AdminEmployeeQueueItem): boolean {
-  const adminItem = item as AdminEmployeeQueueItem;
-  const statusValues = [
-    adminItem.status,
-    adminItem.assignment_status,
-    item.call_outcome,
-    item.call_status,
-  ]
-    .filter((v): v is string => typeof v === 'string')
-    .map((v) => v.toLowerCase().trim());
-
-  return statusValues.some((v) => v === 'marketed' || v === 'completed');
-}
-
-function isContactedNonMarketedItem(
-  item: EmployeeQueueItem | AdminEmployeeQueueItem
-): boolean {
-  if (isMarketedOrCompleted(item)) return false;
-
-  const outcome = getEffectiveOutcome(item);
-  const hasAttempts = (item.attempt_count ?? 0) > 0 || Boolean(item.last_attempted_at);
-
-  if (!outcome || outcome === 'pending' || outcome === 'not_called') {
-    return hasAttempts;
-  }
-
-  return CONTACTED_OUTCOMES.has(outcome) || hasAttempts;
 }
 
 function toIntelligenceRecord(
@@ -200,58 +133,18 @@ export function EmployeeCallArchivePage({
     setError(null);
 
     try {
-      const firstPage =
+      const result =
         isAdminScoped && employeeId !== undefined
-          ? await getAdminEmployeeWorkQueue(employeeId, {
-              page: 1,
-              per_page: 100,
-              sort_by: 'assigned_at',
-              sort_dir: 'desc',
-            })
-          : await getEmployeeWorkQueue({
-              page: 1,
-              per_page: 100,
-              sort_by: 'assigned_at',
-              sort_dir: 'desc',
-            });
+          ? await getAdminEmployeeCallArchive(employeeId)
+          : await getEmployeeCallArchive();
 
-      const collected: Array<EmployeeQueueItem | AdminEmployeeQueueItem> = [
-        ...firstPage.data,
-      ];
-      const lastPage = Math.max(1, firstPage.meta.last_page || 1);
-
-      if (lastPage > 1) {
-        const remainingPages = await Promise.all(
-          Array.from({ length: lastPage - 1 }, (_, idx) => {
-            const pageNum = idx + 2;
-            return isAdminScoped && employeeId !== undefined
-              ? getAdminEmployeeWorkQueue(employeeId, {
-                  page: pageNum,
-                  per_page: 100,
-                  sort_by: 'assigned_at',
-                  sort_dir: 'desc',
-                })
-              : getEmployeeWorkQueue({
-                  page: pageNum,
-                  per_page: 100,
-                  sort_by: 'assigned_at',
-                  sort_dir: 'desc',
-                });
-          })
-        );
-
-        remainingPages.forEach((res) => {
-          collected.push(...res.data);
-        });
-      }
-
-      setItems(collected);
+      setItems(result.items);
       setInspectedItem((prev) =>
         prev
-          ? collected.find((entry) => entry.assignment_id === prev.assignment_id) || null
+          ? result.items.find((entry) => entry.assignment_id === prev.assignment_id) || null
           : null
       );
-      return collected;
+      return result.items;
     } catch (err) {
       setError(err);
       return null;
@@ -264,44 +157,12 @@ export function EmployeeCallArchivePage({
     loadArchiveSource();
   }, [loadArchiveSource]);
 
-  const contactedItems = useMemo(() => {
-    return items
-      .filter(isContactedNonMarketedItem)
-      .sort((a, b) => {
-        const aTime = a.last_attempted_at || a.callback_at || a.assigned_at || '';
-        const bTime = b.last_attempted_at || b.callback_at || b.assigned_at || '';
-        return bTime.localeCompare(aTime);
-      });
-  }, [items]);
-
   const filteredItems = useMemo(() => {
-    const query = debouncedSearch.trim().toLowerCase();
-
-    return contactedItems.filter((item) => {
-      const outcome = getEffectiveOutcome(item);
-
-      if (outcomeFilter) {
-        if (outcomeFilter === 'callback') {
-          if (!CALLBACK_OUTCOME_ALIASES.has(outcome)) return false;
-        } else if (outcome !== outcomeFilter) {
-          return false;
-        }
-      }
-
-      if (!query) return true;
-
-      const searchableFields = [
-        item.name,
-        item.phone,
-        item.call_notes,
-        formatCallStatusLabel(outcome),
-      ]
-        .filter((val): val is string => typeof val === 'string')
-        .map((val) => val.toLowerCase());
-
-      return searchableFields.some((val) => val.includes(query));
+    return filterCallArchiveItems(items, {
+      search: debouncedSearch,
+      outcome: outcomeFilter,
     });
-  }, [contactedItems, outcomeFilter, debouncedSearch]);
+  }, [items, outcomeFilter, debouncedSearch]);
 
   const handleRecordCallAttempt = async (payload: RecordCallAttemptPayload) => {
     if (!callAttemptItem || callSubmitting) return;
@@ -413,9 +274,10 @@ export function EmployeeCallArchivePage({
       onQueueUpdated?.();
     } catch (err) {
       setMarkingError(
-        err instanceof Error
-          ? err.message
-          : 'Unable to confirm marketed status. Please retry.'
+        toUserFriendlyErrorMessage(
+          err,
+          'Unable to update the record status. Please try again.'
+        )
       );
     } finally {
       setMarkingSubmitting(false);
@@ -472,21 +334,6 @@ export function EmployeeCallArchivePage({
         </div>
       </div>
 
-      {/* Honest Scope Notice */}
-      <div className="rounded-2xl border border-[#3979EF]/20 bg-[#F4F7FF] px-4 py-3.5 flex items-start gap-3 text-[13px] text-[#334155]">
-        <Info className="w-4 h-4 text-[#3979EF] shrink-0 mt-0.5" />
-        <p className="leading-relaxed">
-          Displays non-marketed contacted records currently returned by{' '}
-          <span className="font-mono text-[12px] text-[#17243A]">
-            {isAdminScoped
-              ? `GET /api/admin/employees/${employeeId}/work-queue`
-              : 'GET /api/employee/work-queue'}
-          </span>
-          . Records already moved out of the active queue require a dedicated backend
-          call-archive endpoint to retrieve historical entries.
-        </p>
-      </div>
-
       {/* Search & Outcome Filters */}
       <div className="bg-white rounded-2xl border border-[#E5EAF2] p-4 sm:p-5 shadow-[0_2px_10px_rgba(23,36,58,0.03)]">
         <div className="flex flex-col sm:flex-row gap-3">
@@ -508,7 +355,7 @@ export function EmployeeCallArchivePage({
             aria-label="Filter by call outcome"
             className="h-10 px-3 rounded-xl border border-[#E5EAF2] bg-white text-[13px] text-[#17243A] focus:outline-none focus:border-[#3979EF] sm:w-56"
           >
-            {ARCHIVE_OUTCOME_FILTERS.map((opt) => (
+            {CALL_ARCHIVE_OUTCOME_FILTERS.map((opt) => (
               <option key={opt.value || 'all'} value={opt.value}>
                 {opt.label}
               </option>
@@ -528,15 +375,11 @@ export function EmployeeCallArchivePage({
         ) : filteredItems.length === 0 ? (
           <EmptyState
             icon={<History className="w-5 h-5" />}
-            title={
-              debouncedSearch || outcomeFilter
-                ? 'No matching contacted records'
-                : 'No contacted follow-up records yet'
-            }
+            title="No archived call records to display."
             description={
               debouncedSearch || outcomeFilter
-                ? 'No contacted, non-marketed records match your current search or outcome filter.'
-                : 'Once you log call attempts for customers who still need follow-up (such as No Answer, Busy, Voicemail, or Callback Scheduled), they will appear here.'
+                ? 'No records match your current search or outcome filter.'
+                : 'Contacted customer records requiring follow-up or scheduled callbacks will appear here.'
             }
           />
         ) : (

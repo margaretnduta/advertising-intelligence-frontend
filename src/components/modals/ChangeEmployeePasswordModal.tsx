@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { AlertCircle, Eye, EyeOff, KeyRound, Loader2, ShieldAlert, X } from 'lucide-react';
-import { ApiError } from '../../api/client';
+import { ApiError, toUserFriendlyErrorMessage } from '../../api/client';
 import { updateEmployeePassword } from '../../api/employees.api';
 import type { Employee } from '../../types';
 
@@ -101,13 +101,21 @@ export function ChangeEmployeePasswordModal({
         setErrorMessage(
           err.isIntegrationPending
             ? 'Password updates are currently unavailable. Please try again later.'
-            : err.message
+            : toUserFriendlyErrorMessage(
+                err,
+                'Unable to update employee password. Please try again.'
+              )
         );
         if (err.errors) {
           setFieldErrors(err.errors);
         }
       } else {
-        setErrorMessage('Unable to update employee password. Please try again.');
+        setErrorMessage(
+          toUserFriendlyErrorMessage(
+            err,
+            'Unable to update employee password. Please try again.'
+          )
+        );
       }
     } finally {
       setSubmitting(false);
@@ -185,7 +193,16 @@ export function ChangeEmployeePasswordModal({
                     minLength={MIN_PASSWORD_LENGTH}
                     autoComplete="new-password"
                     value={password}
-                    onChange={(e) => setPassword(e.target.value)}
+                    onChange={(e) => {
+                      setPassword(e.target.value);
+                      setErrorMessage(null);
+                      setIsPendingEndpoint(false);
+                      setFieldErrors((prev) => ({
+                        ...prev,
+                        password: [],
+                        password_confirmation: [],
+                      }));
+                    }}
                     placeholder={`Minimum ${MIN_PASSWORD_LENGTH} characters`}
                     className="w-full h-10 pl-3.5 pr-10 rounded-xl border border-[#E5EAF2] bg-white text-[13.5px] text-[#17243A] placeholder:text-[#718096] focus:outline-none focus:border-[#3979EF] focus:ring-2 focus:ring-[#3979EF]/15"
                   />
@@ -224,7 +241,15 @@ export function ChangeEmployeePasswordModal({
                     minLength={MIN_PASSWORD_LENGTH}
                     autoComplete="new-password"
                     value={passwordConfirmation}
-                    onChange={(e) => setPasswordConfirmation(e.target.value)}
+                    onChange={(e) => {
+                      setPasswordConfirmation(e.target.value);
+                      setErrorMessage(null);
+                      setIsPendingEndpoint(false);
+                      setFieldErrors((prev) => ({
+                        ...prev,
+                        password_confirmation: [],
+                      }));
+                    }}
                     placeholder="Re-enter new password"
                     className="w-full h-10 pl-3.5 pr-10 rounded-xl border border-[#E5EAF2] bg-white text-[13.5px] text-[#17243A] placeholder:text-[#718096] focus:outline-none focus:border-[#3979EF] focus:ring-2 focus:ring-[#3979EF]/15"
                   />

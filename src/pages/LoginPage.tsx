@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { AlertCircle, Eye, EyeOff, Loader2, Lock, User as UserIcon } from 'lucide-react';
-import { ApiError } from '../api/client';
+import { ApiError, toUserFriendlyErrorMessage } from '../api/client';
 import { BrandLogo } from '../components/layout/BrandLogo';
 import { useAuth } from '../context/AuthContext';
 import { isAdminRole } from '../utils/formatters';
@@ -58,16 +58,15 @@ export function LoginPage() {
 
       navigate(canUseRequested ? requestedPath : defaultDest, { replace: true });
     } catch (err) {
-      if (err instanceof ApiError) {
-        setError(err.message);
-        if (err.errors) {
-          setFieldErrors(err.errors);
-        }
-      } else if (err instanceof Error) {
-        setError(err.message);
-      } else {
-        setError('Unable to sign in. Please verify your credentials and try again.');
+      if (err instanceof ApiError && err.errors) {
+        setFieldErrors(err.errors);
       }
+      setError(
+        toUserFriendlyErrorMessage(
+          err,
+          'Unable to sign in. Please verify your credentials and try again.'
+        )
+      );
     } finally {
       setSubmitting(false);
     }

@@ -1,15 +1,18 @@
 import React from 'react';
 import {
   AlertCircle,
+  AlertTriangle,
   CalendarClock,
   CheckCircle2,
   Clock,
+  FileCheck2,
   Inbox,
   Loader2,
   MinusCircle,
   PhoneCall,
   PhoneMissed,
   PhoneOff,
+  XCircle,
 } from 'lucide-react';
 
 interface StatusBadgeProps {
@@ -75,6 +78,31 @@ const STATUS_MAP: Record<
     label: 'Failed',
     classes: 'bg-[#FEF2F2] text-[#DC5656] border-[#DC5656]/25',
     Icon: AlertCircle,
+  },
+  imported: {
+    label: 'Imported',
+    classes: 'bg-[#F4F7FF] text-[#3979EF] border-[#3979EF]/20',
+    Icon: Inbox,
+  },
+  ready: {
+    label: 'Ready',
+    classes: 'bg-[#ECFDF5] text-[#16A36A] border-[#16A36A]/20',
+    Icon: FileCheck2,
+  },
+  scheduled: {
+    label: 'Scheduled',
+    classes: 'bg-[#FFFBEB] text-[#B45309] border-[#E5A43B]/30',
+    Icon: CalendarClock,
+  },
+  completed_with_errors: {
+    label: 'Completed with Errors',
+    classes: 'bg-[#FFFBEB] text-[#B45309] border-[#E5A43B]/30',
+    Icon: AlertTriangle,
+  },
+  cancelled: {
+    label: 'Cancelled',
+    classes: 'bg-[#F8FAFC] text-[#718096] border-[#E5EAF2]',
+    Icon: XCircle,
   },
   not_called: {
     label: 'Not Called Yet',

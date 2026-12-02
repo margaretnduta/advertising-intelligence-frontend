@@ -210,7 +210,7 @@ export function OverviewPage() {
               <EmptyState
                 icon={<Activity className="w-5 h-5" />}
                 title="Overview analytics unavailable"
-                description="Time-series marketing metrics require the admin dashboard overview endpoint."
+                description="Activity trends are temporarily unavailable."
               />
             ) : (
               <MarketingActivityChart
@@ -251,7 +251,7 @@ export function OverviewPage() {
               <EmptyState
                 icon={<Users className="w-5 h-5" />}
                 title="Workload summary unavailable"
-                description="Overview workload figures are unavailable from the backend right now."
+                description="Workload figures are temporarily unavailable."
               />
             ) : !data?.employee_workloads || data.employee_workloads.length === 0 ? (
               <EmptyState
@@ -320,7 +320,7 @@ export function OverviewPage() {
             <EmptyState
               icon={<GitBranch className="w-5 h-5" />}
               title="Ingestion summary unavailable"
-              description="Overview ingestion activity is currently unavailable from the backend."
+              description="Recent ingestion activity is temporarily unavailable."
             />
           ) : !data?.recent_ingestion_runs || data.recent_ingestion_runs.length === 0 ? (
             <EmptyState
@@ -374,7 +374,7 @@ export function OverviewPage() {
             <EmptyState
               icon={<Activity className="w-5 h-5" />}
               title="Activity summary unavailable"
-              description="Overview marketing activity is currently unavailable from the backend."
+              description="Recent marketing activity is temporarily unavailable."
             />
           ) : !data?.marketing_activity_summary || data.marketing_activity_summary.length === 0 ? (
             <EmptyState
@@ -428,7 +428,7 @@ export function OverviewPage() {
             <EmptyState
               icon={<Inbox className="w-5 h-5" />}
               title="Unassigned summary unavailable"
-              description="Overview unassigned record previews are currently unavailable from the backend."
+              description="Unassigned record summaries are temporarily unavailable."
             />
           ) : !data?.unassigned_records || data.unassigned_records.length === 0 ? (
             <EmptyState

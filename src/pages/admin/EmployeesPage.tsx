@@ -12,6 +12,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { toUserFriendlyErrorMessage } from '../../api/client';
 import { getEmployees, updateEmployeeStatus } from '../../api/employees.api';
 import { AddEmployeeModal } from '../../components/modals/AddEmployeeModal';
 import { ChangeEmployeePasswordModal } from '../../components/modals/ChangeEmployeePasswordModal';
@@ -130,9 +131,10 @@ export function EmployeesPage() {
       setPendingToggleEmployee(null);
     } catch (err) {
       setToggleError(
-        err instanceof Error
-          ? err.message
-          : 'Unable to update employee status.'
+        toUserFriendlyErrorMessage(
+          err,
+          'Unable to update employee status. Please try again.'
+        )
       );
     } finally {
       setToggling(false);

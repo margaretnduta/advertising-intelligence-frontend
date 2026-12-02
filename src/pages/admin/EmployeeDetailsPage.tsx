@@ -12,7 +12,7 @@ import {
   UserCheck,
   UserX,
 } from 'lucide-react';
-import { ApiError } from '../../api/client';
+import { ApiError, toUserFriendlyErrorMessage } from '../../api/client';
 import {
   getAdminEmployeeWorkQueue,
   getEmployeeById,
@@ -132,9 +132,10 @@ export function EmployeeDetailsPage() {
       setConfirmModalOpen(false);
     } catch (err) {
       setToggleError(
-        err instanceof Error
-          ? err.message
-          : 'Unable to update employee account status.'
+        toUserFriendlyErrorMessage(
+          err,
+          'Unable to update employee account status. Please try again.'
+        )
       );
     } finally {
       setToggling(false);

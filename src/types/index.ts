@@ -360,3 +360,84 @@ export interface CallAttemptResponse {
   call_attempt?: CallAttemptEntry;
   assignment?: Partial<EmployeeQueueItem>;
 }
+
+export type Sports369BatchStatus =
+  | 'imported'
+  | 'ready'
+  | 'scheduled'
+  | 'processing'
+  | 'completed'
+  | 'completed_with_errors'
+  | 'cancelled'
+  | 'failed';
+
+export interface Sports369ImportSummary {
+  rows_received: number;
+  imported: number;
+  duplicates: number;
+  invalid: number;
+  ready: number;
+}
+
+export interface Sports369BatchSchedule {
+  scheduled_at: string;
+  scheduled_date?: string | null;
+  scheduled_time?: string | null;
+  timezone?: string | null;
+  scheduled_by?: string | null;
+}
+
+export interface Sports369DistributionExecution {
+  id: number | string;
+  executed_at: string;
+  trigger_type: 'manual' | 'scheduled' | string;
+  status: string;
+  records_attempted?: number | null;
+  records_assigned: number;
+  records_skipped?: number | null;
+  remaining_unassigned?: number | null;
+  message?: string | null;
+  error_details?: string | null;
+  employees?: Sports369DistributionEmployeeSummary[];
+}
+
+export interface Sports369ImportBatch {
+  id: number | string;
+  batch_id: string;
+  file_name: string;
+  imported_at: string;
+  total_records: number;
+  imported_records: number;
+  duplicate_records: number;
+  invalid_records: number;
+  eligible_records: number;
+  assigned_records: number;
+  unassigned_records: number;
+  status: Sports369BatchStatus;
+  processing_progress?: number | null;
+  import_summary?: Sports369ImportSummary | null;
+  schedule?: Sports369BatchSchedule | null;
+  latest_distribution?: Sports369DistributionExecution | null;
+  execution_history?: Sports369DistributionExecution[];
+  error_message?: string | null;
+}
+
+export interface Sports369ImportOverviewSummary {
+  total_imported_records: number | null;
+  ready_to_distribute: number | null;
+  scheduled_batches: number | null;
+  completed_batches: number | null;
+}
+
+export interface Sports369BatchListQuery {
+  search?: string;
+  status?: Sports369BatchStatus | '';
+  page?: number;
+  per_page?: number;
+}
+
+export interface Sports369ScheduleBatchPayload {
+  scheduled_date: string;
+  scheduled_time: string;
+  timezone: string;
+}

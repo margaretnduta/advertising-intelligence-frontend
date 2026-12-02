@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { AlertCircle, CalendarClock, Loader2, Phone, PhoneCall, X } from 'lucide-react';
-import { ApiError } from '../../api/client';
+import { ApiError, toUserFriendlyErrorMessage } from '../../api/client';
 import type { EmployeeQueueItem, RecordCallAttemptPayload } from '../../types';
 import { buildTelHref, formatNairobiDateTime } from '../../utils/formatters';
 
@@ -24,6 +24,30 @@ const CALL_OUTCOME_OPTIONS = [
   { value: 'not_interested', label: 'Not Interested' },
 ] as const;
 
+interface ClientFieldErrors {
+  outcome?: string;
+  notes?: string;
+  callback_at?: string;
+}
+
+function normalizeEditableOutcome(rawOutcome?: string | null): {
+  outcome: string;
+  isCallback: boolean;
+} {
+  const normalized = (rawOutcome || '').toLowerCase().trim();
+  const isCallbackAlias =
+    normalized === 'callback' ||
+    normalized === 'callback_requested' ||
+    normalized === 'callback_required' ||
+    normalized === 'callback_scheduled';
+  const mapped = isCallbackAlias ? 'callback' : normalized;
+  const matched = CALL_OUTCOME_OPTIONS.some((opt) => opt.value === mapped);
+  return {
+    outcome: matched ? mapped : 'reached',
+    isCallback: isCallbackAlias,
+  };
+}
+
 function toNairobiDateTimeLocalValue(iso?: string | null): string {
   if (!iso) return '';
   const parsed = new Date(iso);
@@ -43,6 +67,14 @@ function toNairobiDateTimeLocalValue(iso?: string | null): string {
   return `${get('year')}-${get('month')}-${get('day')}T${hour}:${get('minute')}`;
 }
 
+function isValidDateTimeLocal(localValue: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(localValue)) {
+    return false;
+  }
+  const parsed = new Date(`${localValue}:00+03:00`);
+  return !Number.isNaN(parsed.getTime());
+}
+
 function toNairobiIsoString(localValue: string): string {
   if (!localValue) return '';
   return `${localValue}:00+03:00`;
@@ -59,6 +91,15 @@ export function RecordCallAttemptModal({
   const [notes, setNotes] = useState<string>('');
   const [callbackLocal, setCallbackLocal] = useState<string>('');
   const [validationError, setValidationError] = useState<string | null>(null);
+  const [clientFieldErrors, setClientFieldErrors] = useState<ClientFieldErrors>({});
+  const [suppressServerBanner, setSuppressServerBanner] = useState<boolean>(false);
+  const [clearedServerFields, setClearedServerFields] = useState<
+    Record<'outcome' | 'notes' | 'callback_at', boolean>
+  >({
+    outcome: false,
+    notes: false,
+    callback_at: false,
+  });
 
   useEffect(() => {
     if (!item) {
@@ -66,64 +107,152 @@ export function RecordCallAttemptModal({
       setNotes('');
       setCallbackLocal('');
       setValidationError(null);
+      setClientFieldErrors({});
+      setSuppressServerBanner(false);
+      setClearedServerFields({ outcome: false, notes: false, callback_at: false });
       return;
     }
 
-    const existingOutcome = (item.call_outcome || item.call_status || '').toLowerCase().trim();
-    const isCallbackAlias =
-      existingOutcome === 'callback' ||
-      existingOutcome === 'callback_requested' ||
-      existingOutcome === 'callback_required' ||
-      existingOutcome === 'callback_scheduled';
-    const normalizedOutcome = isCallbackAlias ? 'callback' : existingOutcome;
-    const matched = CALL_OUTCOME_OPTIONS.some((opt) => opt.value === normalizedOutcome);
-    setOutcome(matched ? normalizedOutcome : 'reached');
+    const { outcome: initialOutcome, isCallback } = normalizeEditableOutcome(
+      item.call_outcome || item.call_status
+    );
+    setOutcome(initialOutcome);
     setNotes('');
     setCallbackLocal(
-      isCallbackAlias && item.callback_at
-        ? toNairobiDateTimeLocalValue(item.callback_at)
-        : ''
+      isCallback && item.callback_at ? toNairobiDateTimeLocalValue(item.callback_at) : ''
     );
     setValidationError(null);
+    setClientFieldErrors({});
+    setSuppressServerBanner(false);
+    setClearedServerFields({ outcome: false, notes: false, callback_at: false });
   }, [item]);
+
+  useEffect(() => {
+    if (error) {
+      setSuppressServerBanner(false);
+      setClearedServerFields({ outcome: false, notes: false, callback_at: false });
+    }
+  }, [error]);
 
   if (!item) return null;
 
   const telHref = buildTelHref(item.phone);
   const apiError = error instanceof ApiError ? error : null;
-  const fieldErrors = apiError?.errors ?? {};
-  const errorMessage =
-    validationError ||
-    (error instanceof Error ? error.message : error ? 'Unable to record call attempt. Please try again.' : null);
+  const serverFieldErrors = apiError?.errors ?? {};
 
-  const outcomeError = fieldErrors.outcome?.[0] || fieldErrors.call_outcome?.[0];
-  const notesError = fieldErrors.notes?.[0] || fieldErrors.call_notes?.[0];
-  const callbackError = fieldErrors.callback_at?.[0];
+  const activeServerMessage =
+    !suppressServerBanner && error
+      ? toUserFriendlyErrorMessage(
+          error,
+          'Unable to save the call attempt. Please try again.'
+        )
+      : null;
+
+  const errorMessage = validationError || activeServerMessage;
+
+  const outcomeError =
+    clientFieldErrors.outcome ||
+    (!clearedServerFields.outcome
+      ? serverFieldErrors.outcome?.[0] || serverFieldErrors.call_outcome?.[0]
+      : undefined);
+
+  const notesError =
+    clientFieldErrors.notes ||
+    (!clearedServerFields.notes
+      ? serverFieldErrors.notes?.[0] || serverFieldErrors.call_notes?.[0]
+      : undefined);
+
+  const callbackError =
+    outcome === 'callback'
+      ? clientFieldErrors.callback_at ||
+        (!clearedServerFields.callback_at ? serverFieldErrors.callback_at?.[0] : undefined)
+      : undefined;
+
+  const handleOutcomeChange = (nextOutcome: string) => {
+    setOutcome(nextOutcome);
+    setValidationError(null);
+    setSuppressServerBanner(true);
+    setClientFieldErrors((prev) => ({
+      ...prev,
+      outcome: undefined,
+      callback_at: nextOutcome !== 'callback' ? undefined : prev.callback_at,
+    }));
+    setClearedServerFields((prev) => ({
+      ...prev,
+      outcome: true,
+      callback_at: nextOutcome !== 'callback' ? true : prev.callback_at,
+    }));
+  };
+
+  const handleCallbackChange = (nextValue: string) => {
+    setCallbackLocal(nextValue);
+    setValidationError(null);
+    setSuppressServerBanner(true);
+    setClientFieldErrors((prev) => ({
+      ...prev,
+      callback_at: undefined,
+    }));
+    setClearedServerFields((prev) => ({
+      ...prev,
+      callback_at: true,
+    }));
+  };
+
+  const handleNotesChange = (nextValue: string) => {
+    setNotes(nextValue);
+    setValidationError(null);
+    setSuppressServerBanner(true);
+    setClientFieldErrors((prev) => ({
+      ...prev,
+      notes: undefined,
+    }));
+    setClearedServerFields((prev) => ({
+      ...prev,
+      notes: true,
+    }));
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (submitting) return;
-    setValidationError(null);
 
-    if (!outcome) {
-      setValidationError('Please select a call outcome.');
+    setValidationError(null);
+    setClientFieldErrors({});
+    setSuppressServerBanner(false);
+    setClearedServerFields({ outcome: false, notes: false, callback_at: false });
+
+    const normalizedOutcome = outcome.trim();
+    if (!normalizedOutcome || !CALL_OUTCOME_OPTIONS.some((o) => o.value === normalizedOutcome)) {
+      setClientFieldErrors({ outcome: 'Please select a valid call outcome.' });
+      setValidationError('Please select a valid call outcome.');
       return;
     }
 
-    if (outcome === 'callback' && !callbackLocal) {
-      setValidationError('Please select a callback date and time.');
-      return;
+    if (normalizedOutcome === 'callback') {
+      if (!callbackLocal) {
+        const msg = 'Please select a callback date and time.';
+        setClientFieldErrors({ callback_at: msg });
+        setValidationError(msg);
+        return;
+      }
+      if (!isValidDateTimeLocal(callbackLocal)) {
+        const msg = 'Please enter a valid callback date and time.';
+        setClientFieldErrors({ callback_at: msg });
+        setValidationError(msg);
+        return;
+      }
     }
 
     const payload: RecordCallAttemptPayload = {
-      outcome,
+      outcome: normalizedOutcome,
     };
 
-    if (notes.trim()) {
-      payload.notes = notes.trim();
+    const trimmedNotes = notes.trim();
+    if (trimmedNotes) {
+      payload.notes = trimmedNotes;
     }
 
-    if (outcome === 'callback' && callbackLocal) {
+    if (normalizedOutcome === 'callback' && callbackLocal) {
       payload.callback_at = toNairobiIsoString(callbackLocal);
     }
 
@@ -162,7 +291,7 @@ export function RecordCallAttemptModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-6 space-y-4">
+        <form onSubmit={handleSubmit} noValidate className="p-6 space-y-4">
           <div className="rounded-xl bg-[#F4F7FF] border border-[#E5EAF2] p-4 space-y-2.5 text-[13px]">
             <div className="flex items-center justify-between gap-3">
               <span className="text-[#718096]">Customer</span>
@@ -217,7 +346,7 @@ export function RecordCallAttemptModal({
               id="call-attempt-outcome"
               value={outcome}
               disabled={submitting}
-              onChange={(e) => setOutcome(e.target.value)}
+              onChange={(e) => handleOutcomeChange(e.target.value)}
               className="w-full h-10 px-3 rounded-xl border border-[#E5EAF2] bg-white text-[13.5px] text-[#17243A] focus:outline-none focus:border-[#3979EF] focus:ring-2 focus:ring-[#3979EF]/15 disabled:opacity-60"
             >
               {CALL_OUTCOME_OPTIONS.map((opt) => (
@@ -246,7 +375,7 @@ export function RecordCallAttemptModal({
                 required
                 disabled={submitting}
                 value={callbackLocal}
-                onChange={(e) => setCallbackLocal(e.target.value)}
+                onChange={(e) => handleCallbackChange(e.target.value)}
                 className="w-full h-10 px-3.5 rounded-xl border border-[#E5EAF2] bg-white text-[13.5px] text-[#17243A] focus:outline-none focus:border-[#3979EF] focus:ring-2 focus:ring-[#3979EF]/15 disabled:opacity-60"
               />
               {callbackError && (
@@ -267,7 +396,7 @@ export function RecordCallAttemptModal({
               rows={3}
               disabled={submitting}
               value={notes}
-              onChange={(e) => setNotes(e.target.value)}
+              onChange={(e) => handleNotesChange(e.target.value)}
               placeholder="Summarize key takeaways, customer response, or callback context..."
               className="w-full px-3.5 py-2.5 rounded-xl border border-[#E5EAF2] bg-white text-[13.5px] text-[#17243A] placeholder:text-[#718096] focus:outline-none focus:border-[#3979EF] focus:ring-2 focus:ring-[#3979EF]/15 disabled:opacity-60 resize-y"
             />

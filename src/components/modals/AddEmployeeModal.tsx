@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Eye, EyeOff, Loader2, UserPlus, X } from 'lucide-react';
-import { ApiError } from '../../api/client';
+import { ApiError, toUserFriendlyErrorMessage } from '../../api/client';
 import { createEmployee } from '../../api/employees.api';
 import type { Employee } from '../../types';
 
@@ -98,13 +98,14 @@ export function AddEmployeeModal({ open, onClose, onCreated }: AddEmployeeModalP
       resetForm();
       onCreated(created);
     } catch (err) {
-      if (err instanceof ApiError) {
-        setErrorMessage(err.message);
-        if (err.errors) {
-          setFieldErrors(err.errors);
-        }
-      } else {
-        setErrorMessage('Unable to create employee account. Please try again.');
+      setErrorMessage(
+        toUserFriendlyErrorMessage(
+          err,
+          'Unable to create employee account. Please try again.'
+        )
+      );
+      if (err instanceof ApiError && err.errors) {
+        setFieldErrors(err.errors);
       }
     } finally {
       setSubmitting(false);
@@ -164,7 +165,11 @@ export function AddEmployeeModal({ open, onClose, onCreated }: AddEmployeeModalP
               type="text"
               required
               value={name}
-              onChange={(e) => setName(e.target.value)}
+              onChange={(e) => {
+                setName(e.target.value);
+                setErrorMessage(null);
+                setFieldErrors((prev) => ({ ...prev, name: [] }));
+              }}
               placeholder="e.g. Grace Wanjiku"
               className="w-full h-10 px-3.5 rounded-xl border border-[#E5EAF2] bg-white text-[13.5px] text-[#17243A] placeholder:text-[#718096] focus:outline-none focus:border-[#3979EF] focus:ring-2 focus:ring-[#3979EF]/15"
             />
@@ -188,7 +193,11 @@ export function AddEmployeeModal({ open, onClose, onCreated }: AddEmployeeModalP
               autoCorrect="off"
               spellCheck={false}
               value={username}
-              onChange={(e) => setUsername(e.target.value)}
+              onChange={(e) => {
+                setUsername(e.target.value);
+                setErrorMessage(null);
+                setFieldErrors((prev) => ({ ...prev, username: [] }));
+              }}
               placeholder="e.g. grace.wanjiku"
               className="w-full h-10 px-3.5 rounded-xl border border-[#E5EAF2] bg-white font-mono text-[13.5px] text-[#17243A] placeholder:font-sans placeholder:text-[#718096] focus:outline-none focus:border-[#3979EF] focus:ring-2 focus:ring-[#3979EF]/15"
             />
@@ -215,7 +224,11 @@ export function AddEmployeeModal({ open, onClose, onCreated }: AddEmployeeModalP
                 minLength={MIN_PASSWORD_LENGTH}
                 autoComplete="new-password"
                 value={password}
-                onChange={(e) => setPassword(e.target.value)}
+                onChange={(e) => {
+                  setPassword(e.target.value);
+                  setErrorMessage(null);
+                  setFieldErrors((prev) => ({ ...prev, password: [], password_confirmation: [] }));
+                }}
                 placeholder={`Minimum ${MIN_PASSWORD_LENGTH} characters`}
                 className="w-full h-10 pl-3.5 pr-10 rounded-xl border border-[#E5EAF2] bg-white text-[13.5px] text-[#17243A] placeholder:text-[#718096] focus:outline-none focus:border-[#3979EF] focus:ring-2 focus:ring-[#3979EF]/15"
               />
@@ -254,7 +267,11 @@ export function AddEmployeeModal({ open, onClose, onCreated }: AddEmployeeModalP
                 minLength={MIN_PASSWORD_LENGTH}
                 autoComplete="new-password"
                 value={passwordConfirmation}
-                onChange={(e) => setPasswordConfirmation(e.target.value)}
+                onChange={(e) => {
+                  setPasswordConfirmation(e.target.value);
+                  setErrorMessage(null);
+                  setFieldErrors((prev) => ({ ...prev, password_confirmation: [] }));
+                }}
                 placeholder="Re-enter initial password"
                 className="w-full h-10 pl-3.5 pr-10 rounded-xl border border-[#E5EAF2] bg-white text-[13.5px] text-[#17243A] placeholder:text-[#718096] focus:outline-none focus:border-[#3979EF] focus:ring-2 focus:ring-[#3979EF]/15"
               />
@@ -293,7 +310,11 @@ export function AddEmployeeModal({ open, onClose, onCreated }: AddEmployeeModalP
               id="employee-email"
               type="email"
               value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              onChange={(e) => {
+                setEmail(e.target.value);
+                setErrorMessage(null);
+                setFieldErrors((prev) => ({ ...prev, email: [] }));
+              }}
               placeholder="grace@company.com"
               className="w-full h-10 px-3.5 rounded-xl border border-[#E5EAF2] bg-white text-[13.5px] text-[#17243A] placeholder:text-[#718096] focus:outline-none focus:border-[#3979EF] focus:ring-2 focus:ring-[#3979EF]/15"
             />

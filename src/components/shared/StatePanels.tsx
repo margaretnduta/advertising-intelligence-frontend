@@ -1,6 +1,6 @@
 import React from 'react';
 import { AlertCircle, Clock, Inbox, RefreshCw } from 'lucide-react';
-import { ApiError } from '../../api/client';
+import { ApiError, toUserFriendlyErrorMessage } from '../../api/client';
 
 export function TableSkeleton({ rows = 5, columns = 5 }: { rows?: number; columns?: number }) {
   return (
@@ -73,10 +73,10 @@ interface ErrorStateProps {
 export function ErrorState({ error, onRetry }: ErrorStateProps) {
   const apiError = error instanceof ApiError ? error : null;
   const isUnavailable = apiError?.isIntegrationPending;
-  const message =
-    error instanceof Error
-      ? error.message
-      : 'An unexpected error occurred while loading data.';
+  const message = toUserFriendlyErrorMessage(
+    error,
+    'Unable to load this information at the moment.'
+  );
 
   if (isUnavailable) {
     return (

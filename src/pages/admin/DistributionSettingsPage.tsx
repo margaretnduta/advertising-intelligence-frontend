@@ -9,6 +9,7 @@ import {
   Sliders,
 } from 'lucide-react';
 import { getAggregatedAssignmentsOverview } from '../../api/assignments.api';
+import { toUserFriendlyErrorMessage } from '../../api/client';
 import { getAdminOverview } from '../../api/records.api';
 import {
   BASELINE_DISTRIBUTION_SETTINGS,
@@ -64,7 +65,7 @@ export function DistributionSettingsPage() {
   const [automaticEnabled, setAutomaticEnabled] = useState<boolean>(
     BASELINE_DISTRIBUTION_SETTINGS.automatic_distribution_enabled
   );
-  const [automaticSyncedFromBackend, setAutomaticSyncedFromBackend] = useState(false);
+  const [automaticUpdated, setAutomaticUpdated] = useState(false);
   const [togglingAutomatic, setTogglingAutomatic] = useState(false);
   const [toggleError, setToggleError] = useState<string | null>(null);
 
@@ -87,7 +88,7 @@ export function DistributionSettingsPage() {
       const confirmedState =
         response.automatic_distribution_enabled ?? response.enabled ?? nextEnabled;
       setAutomaticEnabled(Boolean(confirmedState));
-      setAutomaticSyncedFromBackend(true);
+      setAutomaticUpdated(true);
       showToast({
         variant: 'success',
         title: `Automatic distribution ${confirmedState ? 'enabled' : 'disabled'}`,
@@ -96,10 +97,10 @@ export function DistributionSettingsPage() {
           `Automatic distribution is now ${confirmedState ? 'enabled' : 'disabled'}.`,
       });
     } catch (err) {
-      const message =
-        err instanceof Error
-          ? err.message
-          : 'Unable to update automatic distribution setting.';
+      const message = toUserFriendlyErrorMessage(
+        err,
+        'Unable to update automatic distribution setting.'
+      );
       setToggleError(message);
       showToast({
         variant: 'error',
@@ -148,10 +149,10 @@ export function DistributionSettingsPage() {
             : 'Sports369 record distribution completed.'),
       });
     } catch (err) {
-      const message =
-        err instanceof Error
-          ? err.message
-          : 'Unable to trigger Sports369 distribution run.';
+      const message = toUserFriendlyErrorMessage(
+        err,
+        'Unable to run Sports369 distribution right now.'
+      );
       setRunError(message);
       showToast({
         variant: 'error',
@@ -198,10 +199,10 @@ export function DistributionSettingsPage() {
 
       <div className="rounded-2xl border border-[#E5EAF2] bg-white px-5 py-4">
         <p className="text-[13.5px] font-semibold text-[#17243A]">
-          General schedule configuration is read-only
+          Schedule configuration
         </p>
         <p className="text-[12.5px] text-[#718096] mt-0.5">
-          Automatic distribution defaults to disabled until updated. Strategy, timezone, and daily schedule values reflect system defaults while general settings retrieval is unavailable from the backend.
+          Workspace schedule defaults are displayed below. Automatic distribution can be updated directly at any time.
         </p>
       </div>
 
@@ -254,9 +255,9 @@ export function DistributionSettingsPage() {
               <span className="text-[#718096]">
                 {togglingAutomatic
                   ? 'Updating setting...'
-                  : automaticSyncedFromBackend
-                    ? 'Confirmed state'
-                    : 'Default state (unconfirmed)'}
+                  : automaticUpdated
+                    ? 'Saved status'
+                    : 'Current status'}
               </span>
               <span
                 className={`font-semibold ${

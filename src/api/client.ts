@@ -59,6 +59,87 @@ export interface RequestOptions extends Omit<RequestInit, 'body'> {
   skipUnauthorizedRedirect?: boolean;
 }
 
+const TECHNICAL_ERROR_PATTERNS = [
+  /sqlstate/i,
+  /pdoexception/i,
+  /queryexception/i,
+  /illuminate\\/i,
+  /\blaravel\b/i,
+  /\bsymfony\b/i,
+  /vendor\//i,
+  /\.php\b/i,
+  /stack trace/i,
+  /syntax error/i,
+  /call to undefined/i,
+  /undefined array key/i,
+  /trying to get property/i,
+  /internal server error/i,
+  /integrity constraint/i,
+  /foreign key constraint/i,
+  /unknown column/i,
+  /column .* not found/i,
+  /table .* doesn'?t exist/i,
+  /route \[[^\]]+\]/i,
+  /\bcontroller@/i,
+  /\bapi endpoint\b/i,
+  /\bdatabase\b/i,
+  /\bexception\b/i,
+  /<!doctype|<html|<body/i,
+  /failed to fetch/i,
+  /networkerror/i,
+  /load failed/i,
+  /typeerror:|referenceerror:|syntaxerror:/i,
+];
+
+export function isTechnicalErrorMessage(message: string): boolean {
+  const trimmed = message.trim();
+  if (!trimmed) return true;
+  if (trimmed.length > 260) return true;
+  return TECHNICAL_ERROR_PATTERNS.some((pattern) => pattern.test(trimmed));
+}
+
+export function sanitizeUserErrorMessage(
+  rawMessage: unknown,
+  fallback = 'Unable to complete your request. Please try again.'
+): string {
+  if (typeof rawMessage !== 'string') return fallback;
+  const trimmed = rawMessage.trim();
+  if (!trimmed || isTechnicalErrorMessage(trimmed)) {
+    return fallback;
+  }
+  return trimmed;
+}
+
+export function toUserFriendlyErrorMessage(
+  error: unknown,
+  fallback = 'Unable to complete your request. Please try again.'
+): string {
+  if (error instanceof ApiError) {
+    return sanitizeUserErrorMessage(error.message, fallback);
+  }
+  if (error instanceof Error) {
+    return sanitizeUserErrorMessage(error.message, fallback);
+  }
+  if (typeof error === 'string') {
+    return sanitizeUserErrorMessage(error, fallback);
+  }
+  return fallback;
+}
+
+function sanitizeFieldErrors(
+  errors?: Record<string, string[]>
+): Record<string, string[]> | undefined {
+  if (!errors || typeof errors !== 'object') return undefined;
+  const cleaned: Record<string, string[]> = {};
+  for (const [key, list] of Object.entries(errors)) {
+    if (!Array.isArray(list) || list.length === 0) continue;
+    cleaned[key] = list.map((msg) =>
+      sanitizeUserErrorMessage(msg, 'Please enter a valid value.')
+    );
+  }
+  return Object.keys(cleaned).length > 0 ? cleaned : undefined;
+}
+
 export async function apiRequest<T>(
   endpoint: string,
   options: RequestOptions = {}
@@ -74,9 +155,11 @@ export async function apiRequest<T>(
   const normalizedPath = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
   const url = `${API_BASE_URL}${normalizedPath}${buildQueryString(params)}`;
 
+  const isFormData = typeof FormData !== 'undefined' && body instanceof FormData;
+
   const headers: Record<string, string> = {
     Accept: 'application/json',
-    ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+    ...(body !== undefined && !isFormData ? { 'Content-Type': 'application/json' } : {}),
     ...(inMemoryToken ? { Authorization: `Bearer ${inMemoryToken}` } : {}),
     ...(customHeaders as Record<string, string> | undefined),
   };
@@ -86,9 +169,10 @@ export async function apiRequest<T>(
     response = await fetch(url, {
       ...rest,
       headers,
-      body: body !== undefined ? JSON.stringify(body) : undefined,
+      body: body !== undefined ? (isFormData ? body : JSON.stringify(body)) : undefined,
     });
-  } catch {
+  } catch (networkErr) {
+    console.error('[API Network Error]', normalizedPath, networkErr);
     throw new ApiError(
       'Unable to connect to the server. Please check your connection and try again.',
       {
@@ -117,19 +201,38 @@ export async function apiRequest<T>(
       errors?: Record<string, string[]>;
     };
 
+    console.error('[API Error]', response.status, normalizedPath, parsedBody);
+
     if (response.status === 401) {
       if (!skipUnauthorizedRedirect && unauthorizedHandler) {
         unauthorizedHandler();
       }
-      throw new ApiError(bodyObj.message || 'Your session has expired. Please sign in again.', {
-        status: 401,
-      });
+      throw new ApiError(
+        sanitizeUserErrorMessage(
+          bodyObj.message,
+          'Your session has expired. Please sign in again.'
+        ),
+        {
+          status: 401,
+        }
+      );
+    }
+
+    if (response.status === 403) {
+      throw new ApiError(
+        sanitizeUserErrorMessage(
+          bodyObj.message,
+          'You do not have permission to perform this action.'
+        ),
+        {
+          status: 403,
+        }
+      );
     }
 
     if (response.status === 404 || response.status === 501) {
-      // Mask raw 404/501 messages (e.g. route-not-found details) from user-facing UI.
       throw new ApiError(
-        'This information is currently unavailable. Please try again later.',
+        'This information is currently unavailable. Please check back shortly.',
         {
           status: response.status,
           isIntegrationPending: true,
@@ -138,17 +241,36 @@ export async function apiRequest<T>(
     }
 
     if (response.status === 422) {
-      throw new ApiError(bodyObj.message || 'Validation failed. Please review the form fields.', {
-        status: 422,
-        errors: bodyObj.errors,
-      });
+      const cleanedErrors = sanitizeFieldErrors(bodyObj.errors);
+      throw new ApiError(
+        sanitizeUserErrorMessage(
+          bodyObj.message,
+          'Please review the highlighted fields and try again.'
+        ),
+        {
+          status: 422,
+          errors: cleanedErrors,
+        }
+      );
+    }
+
+    if (response.status >= 500) {
+      throw new ApiError(
+        'The service is temporarily unavailable. Please try again shortly.',
+        {
+          status: response.status,
+        }
+      );
     }
 
     throw new ApiError(
-      bodyObj.message || 'Something went wrong while processing your request. Please try again.',
+      sanitizeUserErrorMessage(
+        bodyObj.message,
+        'Unable to complete your request. Please try again.'
+      ),
       {
         status: response.status,
-        errors: bodyObj.errors,
+        errors: sanitizeFieldErrors(bodyObj.errors),
       }
     );
   }

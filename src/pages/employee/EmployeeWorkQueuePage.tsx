@@ -16,6 +16,7 @@ import {
   markAssignmentMarketed,
   recordEmployeeCallAttempt,
 } from '../../api/assignments.api';
+import { toUserFriendlyErrorMessage } from '../../api/client';
 import {
   getAdminEmployeeWorkQueue,
   markAdminEmployeeAssignmentMarketed,
@@ -298,9 +299,10 @@ export function EmployeeWorkQueuePage({
       onQueueUpdated?.();
     } catch (err) {
       setMarkingError(
-        err instanceof Error
-          ? err.message
-          : 'Unable to confirm marketed status. Please retry.'
+        toUserFriendlyErrorMessage(
+          err,
+          'Unable to update the record status. Please try again.'
+        )
       );
     } finally {
       setMarkingSubmitting(false);
