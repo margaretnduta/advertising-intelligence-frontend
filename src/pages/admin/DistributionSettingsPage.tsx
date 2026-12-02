@@ -8,7 +8,7 @@ import {
   Play,
   Sliders,
 } from 'lucide-react';
-import { getEmployees } from '../../api/employees.api';
+import { getAggregatedAssignmentsOverview } from '../../api/assignments.api';
 import { getAdminOverview } from '../../api/records.api';
 import {
   BASELINE_DISTRIBUTION_SETTINGS,
@@ -19,7 +19,7 @@ import { ConfirmSports369DistributionModal } from '../../components/modals/Confi
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import type {
-  Employee,
+  AggregatedAssignmentsOverview,
   Sports369DistributionEmployeeSummary,
   Sports369DistributionRunResponse,
 } from '../../types';
@@ -73,7 +73,8 @@ export function DistributionSettingsPage() {
   const [runError, setRunError] = useState<string | null>(null);
   const [lastRunResult, setLastRunResult] =
     useState<Sports369DistributionRunResponse | null>(null);
-  const [refreshedEmployees, setRefreshedEmployees] = useState<Employee[] | null>(null);
+  const [refreshedOverview, setRefreshedOverview] =
+    useState<AggregatedAssignmentsOverview | null>(null);
 
   const handleToggleAutomatic = async () => {
     if (!isAdmin || togglingAutomatic) return;
@@ -120,14 +121,16 @@ export function DistributionSettingsPage() {
       setLastRunResult(result);
       setConfirmRunOpen(false);
 
-      const [employeesRes] = await Promise.allSettled([
-        getEmployees({ status: 'active', per_page: 100 }),
+      const [aggregatedRes] = await Promise.allSettled([
+        getAggregatedAssignmentsOverview(),
         getAdminOverview({ period: '30d' }),
       ]);
 
-      if (employeesRes.status === 'fulfilled') {
-        setRefreshedEmployees(employeesRes.value.data);
+      if (aggregatedRes.status === 'fulfilled') {
+        setRefreshedOverview(aggregatedRes.value);
       }
+
+      window.dispatchEvent(new CustomEvent('sports369:distribution-completed'));
 
       const assignedCount = getNumericField(result, [
         'assigned_count',
@@ -343,10 +346,12 @@ export function DistributionSettingsPage() {
                       </ul>
                     )}
 
-                    {refreshedEmployees && (
+                    {refreshedOverview && (
                       <p className="pl-5 text-[11px] text-[#166534] tabular-nums">
-                        Queue counts refreshed across {formatNumber(refreshedEmployees.length)} active{' '}
-                        {refreshedEmployees.length === 1 ? 'employee' : 'employees'}.
+                        Queues refreshed: {formatNumber(refreshedOverview.total_active_queue_count)} active{' '}
+                        {refreshedOverview.total_active_queue_count === 1 ? 'record' : 'records'} across{' '}
+                        {formatNumber(refreshedOverview.active_employees_count)} active{' '}
+                        {refreshedOverview.active_employees_count === 1 ? 'employee' : 'employees'}.
                       </p>
                     )}
                   </div>

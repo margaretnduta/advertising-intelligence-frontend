@@ -97,6 +97,9 @@ export interface EmployeeWorkloadSummary {
   employee_name: string;
   email?: string;
   pending_count: number;
+  active_queue_count?: number;
+  completed_today_count?: number | null;
+  queue_error?: string | null;
   is_active: boolean;
   latest_assigned_at?: string | null;
 }
@@ -312,6 +315,7 @@ export interface EmployeeQueueItem {
 }
 
 export interface AdminEmployeeQueueItem extends EmployeeQueueItem {
+  assignment_status?: string | null;
   transaction_timestamp?: string | null;
   cluster?: string | null;
   amount?: number | string | null;
@@ -322,6 +326,27 @@ export interface AdminEmployeeQueueItem extends EmployeeQueueItem {
   source_type?: string | null;
   source_status?: string | null;
   import_date?: string | null;
+}
+
+export interface AggregatedAssignmentRecord extends AdminEmployeeQueueItem {
+  employee_id: number;
+  employee_name: string;
+  assignment_status: string;
+}
+
+export interface AggregatedAssignmentError {
+  employee_id: number;
+  employee_name: string;
+  message: string;
+}
+
+export interface AggregatedAssignmentsOverview {
+  workloads: EmployeeWorkloadSummary[];
+  assignments: AggregatedAssignmentRecord[];
+  active_employees_count: number;
+  total_active_queue_count: number;
+  total_pending_count: number;
+  partial_errors: AggregatedAssignmentError[];
 }
 
 export interface RecordCallAttemptPayload {

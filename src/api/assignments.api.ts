@@ -1,9 +1,17 @@
 import { apiRequest, normalizePaginatedResponse } from './client';
+import {
+  getAdminEmployeeDashboard,
+  getAdminEmployeeWorkQueue,
+  getEmployees,
+} from './employees.api';
 import type {
-  AssignmentItem,
-  AssignmentsOverview,
+  AdminEmployeeQueueItem,
+  AggregatedAssignmentError,
+  AggregatedAssignmentRecord,
+  AggregatedAssignmentsOverview,
   CallAttemptEntry,
   CallAttemptResponse,
+  Employee,
   EmployeeAssignmentItem,
   EmployeeDashboardData,
   EmployeeQueueItem,
@@ -11,14 +19,6 @@ import type {
   PaginatedResponse,
   RecordCallAttemptPayload,
 } from '../types';
-
-export interface AssignmentsQueryParams {
-  employee_id?: number | string;
-  status?: string;
-  search?: string;
-  page?: number;
-  per_page?: number;
-}
 
 export interface EmployeeQueueQueryParams {
   search?: string;
@@ -211,29 +211,174 @@ function toEmployeeQueueItem(raw: unknown): EmployeeQueueItem {
   };
 }
 
-export async function getAssignmentsOverview(
-  params: AssignmentsQueryParams = {}
-): Promise<AssignmentsOverview> {
-  const raw = await apiRequest<Record<string, unknown>>('/admin/assignments', {
-    method: 'GET',
-    params: { ...params },
+async function fetchAllActiveEmployees(): Promise<Employee[]> {
+  const firstPage = await getEmployees({
+    status: 'active',
+    page: 1,
+    per_page: 100,
   });
 
-  const payload =
-    raw.data && typeof raw.data === 'object' && !Array.isArray(raw.data)
-      ? (raw.data as Record<string, unknown>)
-      : raw;
+  const allEmployees = [...firstPage.data];
+  const lastPage = Math.max(1, firstPage.meta.last_page || 1);
+
+  if (lastPage > 1) {
+    const remainingPages = await Promise.all(
+      Array.from({ length: lastPage - 1 }, (_, idx) =>
+        getEmployees({
+          status: 'active',
+          page: idx + 2,
+          per_page: 100,
+        })
+      )
+    );
+    remainingPages.forEach((res) => {
+      allEmployees.push(...res.data);
+    });
+  }
+
+  const seen = new Set<number>();
+  return allEmployees.filter((emp) => {
+    const isActive = emp.is_active ?? emp.status === 'active';
+    if (!isActive || seen.has(emp.id)) return false;
+    seen.add(emp.id);
+    return true;
+  });
+}
+
+async function fetchAllAdminEmployeeWorkQueue(
+  employeeId: number
+): Promise<{ items: AdminEmployeeQueueItem[]; total: number }> {
+  const firstPage = await getAdminEmployeeWorkQueue(employeeId, {
+    page: 1,
+    per_page: 100,
+  });
+
+  const items = [...firstPage.data];
+  const lastPage = Math.max(1, firstPage.meta.last_page || 1);
+
+  if (lastPage > 1) {
+    const remainingPages = await Promise.all(
+      Array.from({ length: lastPage - 1 }, (_, idx) =>
+        getAdminEmployeeWorkQueue(employeeId, {
+          page: idx + 2,
+          per_page: 100,
+        })
+      )
+    );
+    remainingPages.forEach((res) => {
+      items.push(...res.data);
+    });
+  }
 
   return {
-    workloads: Array.isArray(payload.workloads)
-      ? (payload.workloads as EmployeeWorkloadSummary[])
-      : [],
-    unassigned_count: Number(payload.unassigned_count ?? 0),
-    assignments: normalizePaginatedResponse<AssignmentItem>(
-      payload.assignments ?? raw,
-      params.page ?? 1,
-      params.per_page ?? 15
-    ),
+    items,
+    total: firstPage.meta.total ?? items.length,
+  };
+}
+
+export async function getAggregatedAssignmentsOverview(): Promise<AggregatedAssignmentsOverview> {
+  const activeEmployees = await fetchAllActiveEmployees();
+
+  const perEmployeeResults = await Promise.all(
+    activeEmployees.map(async (emp) => {
+      const [queueResult, dashboardResult] = await Promise.allSettled([
+        fetchAllAdminEmployeeWorkQueue(emp.id),
+        getAdminEmployeeDashboard(emp.id),
+      ]);
+      return { emp, queueResult, dashboardResult };
+    })
+  );
+
+  const workloads: EmployeeWorkloadSummary[] = [];
+  const assignments: AggregatedAssignmentRecord[] = [];
+  const partialErrors: AggregatedAssignmentError[] = [];
+
+  let totalActiveQueueCount = 0;
+  let totalPendingCount = 0;
+
+  for (const { emp, queueResult, dashboardResult } of perEmployeeResults) {
+    const queueSucceeded = queueResult.status === 'fulfilled';
+    const dashboardSucceeded = dashboardResult.status === 'fulfilled';
+
+    const activeQueueCount = queueSucceeded ? queueResult.value.total : undefined;
+    const queueErrorMessage =
+      queueResult.status === 'rejected'
+        ? queueResult.reason instanceof Error
+          ? queueResult.reason.message
+          : 'Unable to load work queue.'
+        : null;
+
+    if (queueErrorMessage) {
+      partialErrors.push({
+        employee_id: emp.id,
+        employee_name: emp.name,
+        message: queueErrorMessage,
+      });
+    }
+
+    let latestAssignedAt: string | null = null;
+    if (queueSucceeded) {
+      totalActiveQueueCount += queueResult.value.total;
+      for (const item of queueResult.value.items) {
+        const candidateTs = item.assigned_at || item.work_date || null;
+        if (candidateTs && (!latestAssignedAt || candidateTs > latestAssignedAt)) {
+          latestAssignedAt = candidateTs;
+        }
+        assignments.push({
+          ...item,
+          employee_id: emp.id,
+          employee_name: emp.name,
+          assignment_status: item.assignment_status || item.status || 'pending',
+        });
+      }
+    }
+
+    const pendingCount =
+      dashboardSucceeded &&
+      dashboardResult.value.pending_assignments_count !== undefined &&
+      dashboardResult.value.pending_assignments_count !== null
+        ? Number(dashboardResult.value.pending_assignments_count)
+        : emp.pending_assignments_count !== undefined && emp.pending_assignments_count !== null
+          ? Number(emp.pending_assignments_count)
+          : queueSucceeded
+            ? queueResult.value.total
+            : 0;
+
+    if (
+      dashboardSucceeded ||
+      (emp.pending_assignments_count !== undefined && emp.pending_assignments_count !== null) ||
+      queueSucceeded
+    ) {
+      totalPendingCount += pendingCount;
+    }
+
+    workloads.push({
+      employee_id: emp.id,
+      employee_name: emp.name,
+      email: emp.email || undefined,
+      pending_count: pendingCount,
+      active_queue_count: activeQueueCount,
+      completed_today_count:
+        dashboardSucceeded ? (dashboardResult.value.completed_today_count ?? null) : null,
+      queue_error: queueErrorMessage,
+      is_active: emp.is_active ?? emp.status === 'active',
+      latest_assigned_at: latestAssignedAt,
+    });
+  }
+
+  assignments.sort((a, b) => {
+    const aDate = a.assigned_at || a.work_date || '';
+    const bDate = b.assigned_at || b.work_date || '';
+    return bDate.localeCompare(aDate);
+  });
+
+  return {
+    workloads,
+    assignments,
+    active_employees_count: activeEmployees.length,
+    total_active_queue_count: totalActiveQueueCount,
+    total_pending_count: totalPendingCount,
+    partial_errors: partialErrors,
   };
 }
 

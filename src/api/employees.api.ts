@@ -137,6 +137,12 @@ function normalizeAdminQueueItem(raw: unknown): AdminEmployeeQueueItem {
         : typeof nestedRecord?.sent_on === 'string'
           ? nestedRecord.sent_on
           : null,
+    assignment_status:
+      typeof obj.assignment_status === 'string'
+        ? obj.assignment_status
+        : typeof obj.status === 'string'
+          ? obj.status
+          : null,
     status:
       typeof obj.status === 'string'
         ? obj.status
