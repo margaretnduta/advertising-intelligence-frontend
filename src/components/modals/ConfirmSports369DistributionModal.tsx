@@ -58,7 +58,7 @@ export function ConfirmSports369DistributionModal({
           <div className="rounded-xl bg-[#F4F7FF] border border-[#E5EAF2] p-3.5 text-[12.5px] text-[#526075] space-y-1.5">
             <p className="font-semibold text-[#17243A]">Distribution rules applied</p>
             <ul className="list-disc pl-4 space-y-1">
-              <li>Matches employee amount-group assignments.</li>
+              <li>Distributes fairly across all active employees without restricting by amount group.</li>
               <li>Respects the maximum of 5 active records per employee.</li>
               <li>Prevents duplicate phone assignments on the same workday.</li>
             </ul>

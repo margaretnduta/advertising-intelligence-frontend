@@ -238,7 +238,7 @@ export function Sports369BatchHistoryTable({
       </div>
 
       {loading ? (
-        <TableSkeleton rows={5} columns={8} />
+        <TableSkeleton rows={5} columns={9} />
       ) : error ? (
         <div className="p-5">
           <ErrorState error={error} onRetry={onRetry} />
@@ -270,6 +270,7 @@ export function Sports369BatchHistoryTable({
                   <th className="py-3 px-4 text-right">Total Records</th>
                   <th className="py-3 px-4 text-right">Ready</th>
                   <th className="py-3 px-4 text-right">Assigned</th>
+                  <th className="py-3 px-4">Schedule (EAT)</th>
                   <th className="py-3 px-4">Status</th>
                   <th className="py-3 px-4 text-right">Actions</th>
                 </tr>
@@ -307,6 +308,16 @@ export function Sports369BatchHistoryTable({
                       </td>
                       <td className="py-3.5 px-4 text-right font-mono font-medium text-[#3979EF] tabular-nums">
                         {formatNumber(batch.assigned_records)}
+                      </td>
+                      <td className="py-3.5 px-4 text-[12.5px] tabular-nums whitespace-nowrap">
+                        {batch.schedule?.scheduled_at ? (
+                          <span className="inline-flex items-center gap-1.5 font-medium text-[#B45309]">
+                            <CalendarClock className="w-3.5 h-3.5 shrink-0" />
+                            <span>{formatNairobiDateTime(batch.schedule.scheduled_at)}</span>
+                          </span>
+                        ) : (
+                          <span className="text-[#718096]">Not scheduled</span>
+                        )}
                       </td>
                       <td className="py-3.5 px-4 whitespace-nowrap">
                         <StatusBadge status={batch.status} />
@@ -371,6 +382,15 @@ export function Sports369BatchHistoryTable({
                       </span>
                     </div>
                   </div>
+
+                  {batch.schedule?.scheduled_at && (
+                    <div className="flex items-center gap-1.5 text-[12px] font-medium text-[#B45309] tabular-nums">
+                      <CalendarClock className="w-3.5 h-3.5 shrink-0" />
+                      <span>
+                        Scheduled: {formatNairobiDateTime(batch.schedule.scheduled_at)} EAT
+                      </span>
+                    </div>
+                  )}
 
                   <div className="pt-2 border-t border-[#E5EAF2]">
                     {renderBatchActions(batch)}

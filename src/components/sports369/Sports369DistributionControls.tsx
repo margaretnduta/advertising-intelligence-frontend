@@ -28,6 +28,7 @@ interface Sports369DistributionControlsProps {
   onScheduleTimeChange: (value: string) => void;
   scheduleError: string | null;
   submittingAction: boolean;
+  batchIntegrationPending?: boolean;
   onRequestSchedule: () => void;
   onRequestReschedule: () => void;
   onRequestCancelSchedule: () => void;
@@ -43,6 +44,7 @@ export function Sports369DistributionControls({
   onScheduleTimeChange,
   scheduleError,
   submittingAction,
+  batchIntegrationPending = false,
   onRequestSchedule,
   onRequestReschedule,
   onRequestCancelSchedule,
@@ -161,15 +163,17 @@ export function Sports369DistributionControls({
             </div>
           )}
 
-          {/* Required Background Execution Notice */}
+          {/* Scheduling Execution Notice */}
           <div className="rounded-xl border border-[#3979EF]/20 bg-[#F4F7FF] px-3.5 py-3 flex items-start gap-2.5 text-[12.5px] text-[#334155]">
             <Info className="w-4 h-4 text-[#3979EF] shrink-0 mt-0.5" />
             <div className="space-y-1">
               <p className="font-medium text-[#17243A]">
-                Scheduled distributions run automatically in the background, even after you sign out.
+                {batchIntegrationPending
+                  ? 'One-time batch scheduling is inactive until CSV batch processing is enabled for this workspace.'
+                  : 'Scheduled batch distributions execute automatically in the background at the configured East Africa Time.'}
               </p>
               <p className="text-[#718096]">
-                Applies as a one-time schedule for the selected import batch only, not a recurring daily rule.
+                Applies as a one-time schedule for the selected import batch only. Recurring daily distribution preferences are managed in Distribution Settings.
               </p>
             </div>
           </div>
@@ -330,7 +334,7 @@ export function Sports369DistributionControls({
           )}
 
           <p className="text-[12px] text-[#718096] leading-relaxed">
-            Batch-scoped distribution operates strictly on the selected import batch. General unassigned Sports369 distribution remains available in Distribution Settings.
+            Batch-scoped distribution operates strictly on the selected import batch. To distribute all eligible unassigned records immediately, use General Unassigned Pool Distribution above.
           </p>
         </div>
 

@@ -78,6 +78,20 @@ export function OverviewPage() {
     loadOverview();
   }, [loadOverview, period, startDate, endDate]);
 
+  useEffect(() => {
+    const handleDistributionCompleted = () => {
+      if (period === 'custom' && (!startDate || !endDate)) return;
+      loadOverview();
+    };
+    window.addEventListener('sports369:distribution-completed', handleDistributionCompleted);
+    return () => {
+      window.removeEventListener(
+        'sports369:distribution-completed',
+        handleDistributionCompleted
+      );
+    };
+  }, [loadOverview, period, startDate, endDate]);
+
   const metrics = data?.metrics;
   const maxWorkload = Math.max(
     1,
@@ -410,12 +424,20 @@ export function OverviewPage() {
                 Unassigned Intelligence Records
               </h2>
             </div>
-            <Link
-              to="/admin/records"
-              className="text-[12.5px] font-medium text-[#3979EF] hover:text-[#2C67D6]"
-            >
-              View records
-            </Link>
+            <div className="flex items-center gap-3 shrink-0">
+              <Link
+                to="/admin/import-distribution"
+                className="text-[12.5px] font-medium text-[#3979EF] hover:text-[#2C67D6] whitespace-nowrap"
+              >
+                Distribute
+              </Link>
+              <Link
+                to="/admin/records"
+                className="text-[12.5px] font-medium text-[#526075] hover:text-[#17243A] whitespace-nowrap"
+              >
+                View records
+              </Link>
+            </div>
           </div>
 
           {loading ? (

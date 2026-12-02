@@ -1,5 +1,6 @@
 import React from 'react';
 import { CalendarClock, Loader2, X } from 'lucide-react';
+import { toUserFriendlyErrorMessage } from '../../api/client';
 import type { Sports369ImportBatch } from '../../types';
 import { formatNairobiDateTime, formatNumber } from '../../utils/formatters';
 import { StatusBadge } from '../shared/StatusBadge';
@@ -187,7 +188,12 @@ export function Sports369BatchDetailsDrawer({
           {batch.error_message && (
             <div className="rounded-xl border border-[#DC5656]/25 bg-[#FEF2F2] p-4 text-[12.5px] text-[#B91C1C]">
               <p className="font-semibold mb-1">Batch Error</p>
-              <p>{batch.error_message}</p>
+              <p>
+                {toUserFriendlyErrorMessage(
+                  batch.error_message,
+                  'An error prevented this batch from completing.'
+                )}
+              </p>
             </div>
           )}
 
@@ -253,9 +259,12 @@ export function Sports369BatchDetailsDrawer({
                     )}
 
                     {exec.error_details && (
-                      <pre className="rounded-lg border border-[#DC5656]/25 bg-[#FEF2F2] p-2.5 text-[11.5px] font-mono text-[#B91C1C] whitespace-pre-wrap break-words">
-                        {exec.error_details}
-                      </pre>
+                      <p className="rounded-lg border border-[#DC5656]/25 bg-[#FEF2F2] p-2.5 text-[12px] text-[#B91C1C] break-words">
+                        {toUserFriendlyErrorMessage(
+                          exec.error_details,
+                          'Some records in this batch could not be distributed.'
+                        )}
+                      </p>
                     )}
                   </div>
                 ))}

@@ -50,6 +50,25 @@ export function formatTodayNairobi(): string {
   }).format(new Date());
 }
 
+export function getNairobiDateKey(value?: string | Date | null): string | null {
+  if (!value) return null;
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (!trimmed) return null;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+      return trimmed;
+    }
+  }
+  const parsed = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(parsed.getTime())) return null;
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: NAIROBI_TIMEZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(parsed);
+}
+
 export function formatNumber(value?: number | string | null): string {
   if (value === null || value === undefined || value === '') return '—';
   const num = typeof value === 'string' ? Number(value) : value;
