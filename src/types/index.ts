@@ -159,6 +159,37 @@ export interface MarketingActivityRecord {
   work_date?: string | null;
 }
 
+export interface EmployeeSafeRecord {
+  id: number | string;
+  name?: string | null;
+  phone?: string | null;
+  call_status?: string | null;
+  call_outcome?: string | null;
+  call_notes?: string | null;
+  callback_at?: string | null;
+  last_attempted_at?: string | null;
+  attempt_count?: number | null;
+  call_attempts?: CallAttemptEntry[] | null;
+}
+
+export interface EmployeeAssignmentItem {
+  id: number | string;
+  record_id: number | string;
+  employee_id: number | null;
+  employee_name?: string | null;
+  assignment_status: 'pending' | 'marketed' | 'unassigned' | string;
+  assigned_at?: string | null;
+  work_date?: string | null;
+  call_status?: string | null;
+  call_outcome?: string | null;
+  call_notes?: string | null;
+  callback_at?: string | null;
+  last_attempted_at?: string | null;
+  attempt_count?: number | null;
+  call_attempts?: CallAttemptEntry[] | null;
+  record?: EmployeeSafeRecord | null;
+}
+
 export interface MarketedArchiveRecord {
   id: number | string;
   record_id: number | string;
@@ -172,6 +203,7 @@ export interface MarketedArchiveRecord {
   call_notes?: string | null;
   last_attempted_at?: string | null;
   call_attempt_count?: number | null;
+  call_attempts?: CallAttemptEntry[] | null;
   snapshot: IntelligenceRecord;
 }
 
@@ -181,6 +213,21 @@ export interface DistributionSettings {
   timezone: string;
   daily_distribution_time: string;
   updated_at?: string | null;
+}
+
+export interface AutomaticDistributionResponse {
+  automatic_distribution_enabled?: boolean;
+  enabled?: boolean;
+  message?: string;
+  updated_at?: string | null;
+}
+
+export interface Sports369DistributionRunResponse {
+  message?: string;
+  distributed_count?: number;
+  assigned_count?: number;
+  skipped_count?: number;
+  status?: string;
 }
 
 export interface AuditLogEntry {
@@ -216,10 +263,13 @@ export interface AdminOverviewData {
 export interface EmployeeDashboardData {
   pending_assignments_count: number;
   completed_today_count?: number | null;
-  recent_assignments: AssignmentItem[];
+  recent_assignments: EmployeeAssignmentItem[];
 }
 
-export interface AdminEmployeeDashboardData extends EmployeeDashboardData {
+export interface AdminEmployeeDashboardData {
+  pending_assignments_count: number;
+  completed_today_count?: number | null;
+  recent_assignments: AssignmentItem[];
   employee?: Employee;
 }
 
@@ -227,6 +277,7 @@ export interface UpdateEmployeePasswordPayload {
   password: string;
   password_confirmation: string;
 }
+
 export interface EmployeeQueueItem {
   assignment_id: number | string;
   record_id: number | string;
@@ -241,8 +292,9 @@ export interface EmployeeQueueItem {
   last_attempted_at?: string | null;
   attempt_count?: number | null;
   call_attempts?: CallAttemptEntry[] | null;
+}
 
-  // Admin-scoped fields
+export interface AdminEmployeeQueueItem extends EmployeeQueueItem {
   transaction_timestamp?: string | null;
   cluster?: string | null;
   amount?: number | string | null;
@@ -253,4 +305,16 @@ export interface EmployeeQueueItem {
   source_type?: string | null;
   source_status?: string | null;
   import_date?: string | null;
+}
+
+export interface RecordCallAttemptPayload {
+  outcome: string;
+  notes?: string;
+  callback_at?: string;
+}
+
+export interface CallAttemptResponse {
+  message?: string;
+  call_attempt?: CallAttemptEntry;
+  assignment?: Partial<EmployeeQueueItem>;
 }

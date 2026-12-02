@@ -10,7 +10,6 @@ import {
   Inbox,
   Users,
 } from 'lucide-react';
-import { ApiError } from '../../api/client';
 import { getEmployees } from '../../api/employees.api';
 import { getAdminOverview, type OverviewQueryParams } from '../../api/records.api';
 import { StatCard } from '../../components/cards/StatCard';
@@ -32,7 +31,7 @@ export function OverviewPage() {
   const [endDate, setEndDate] = useState('');
 
   const [data, setData] = useState<AdminOverviewData | null>(null);
-  const [activeEmployeesCount, setActiveEmployeesCount] = useState<number>(0);
+  const [activeEmployeesCount, setActiveEmployeesCount] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
 
@@ -85,41 +84,54 @@ export function OverviewPage() {
     ...(data?.employee_workloads || []).map((w) => w.pending_count)
   );
 
-  const isPendingEndpoint =
-    error instanceof ApiError && error.isIntegrationPending;
+  const overviewUnavailable = !loading && Boolean(error);
 
   return (
     <div className="space-y-6">
-      {Boolean(error) && !isPendingEndpoint && (
-        <ErrorState error={error} onRetry={loadOverview} />
-      )}
+      {Boolean(error) && <ErrorState error={error} onRetry={loadOverview} />}
 
       {/* Top 4 Metric Cards */}
       <section aria-label="Operational metrics" className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5">
         <StatCard
           title="Total Intelligence Records"
-          value={loading ? '—' : metrics?.total_intelligence_records ?? 0}
+          value={
+            loading || overviewUnavailable
+              ? '—'
+              : metrics?.total_intelligence_records ?? '—'
+          }
           icon={Database}
           comparison={metrics?.comparisons?.total_records_delta}
           comparisonLabel={metrics?.comparisons?.total_records_delta !== undefined && metrics?.comparisons?.total_records_delta !== null ? 'vs previous period' : undefined}
         />
         <StatCard
           title="Pending Assignments"
-          value={loading ? '—' : metrics?.pending_assignments ?? 0}
+          value={
+            loading || overviewUnavailable
+              ? '—'
+              : metrics?.pending_assignments ?? '—'
+          }
           icon={ClipboardCheck}
           comparison={metrics?.comparisons?.pending_delta}
           comparisonLabel={metrics?.comparisons?.pending_delta !== undefined && metrics?.comparisons?.pending_delta !== null ? 'vs previous period' : undefined}
         />
         <StatCard
           title="Marketed Records"
-          value={loading ? '—' : metrics?.marketed_records ?? 0}
+          value={
+            loading || overviewUnavailable
+              ? '—'
+              : metrics?.marketed_records ?? '—'
+          }
           icon={CheckCircle2}
           comparison={metrics?.comparisons?.marketed_delta}
           comparisonLabel={metrics?.comparisons?.marketed_delta !== undefined && metrics?.comparisons?.marketed_delta !== null ? 'vs previous period' : undefined}
         />
         <StatCard
           title="Active Employees"
-          value={loading ? '—' : metrics?.active_employees ?? activeEmployeesCount}
+          value={
+            loading
+              ? '—'
+              : metrics?.active_employees ?? activeEmployeesCount ?? '—'
+          }
           icon={Users}
         />
       </section>
@@ -194,10 +206,18 @@ export function OverviewPage() {
           )}
 
           <div className="flex-1 flex flex-col justify-center">
-            <MarketingActivityChart
-              data={data?.activity_series || []}
-              loading={loading}
-            />
+            {overviewUnavailable ? (
+              <EmptyState
+                icon={<Activity className="w-5 h-5" />}
+                title="Overview analytics unavailable"
+                description="Time-series marketing metrics require the admin dashboard overview endpoint."
+              />
+            ) : (
+              <MarketingActivityChart
+                data={data?.activity_series || []}
+                loading={loading}
+              />
+            )}
           </div>
         </div>
 
@@ -227,6 +247,12 @@ export function OverviewPage() {
                   <div key={i} className="h-12 rounded-xl bg-[#F4F7FF] animate-pulse" />
                 ))}
               </div>
+            ) : overviewUnavailable ? (
+              <EmptyState
+                icon={<Users className="w-5 h-5" />}
+                title="Workload summary unavailable"
+                description="Overview workload figures are unavailable from the backend right now."
+              />
             ) : !data?.employee_workloads || data.employee_workloads.length === 0 ? (
               <EmptyState
                 icon={<Users className="w-5 h-5" />}
@@ -290,6 +316,12 @@ export function OverviewPage() {
                 <div key={i} className="h-11 rounded-xl bg-[#F4F7FF] animate-pulse" />
               ))}
             </div>
+          ) : overviewUnavailable ? (
+            <EmptyState
+              icon={<GitBranch className="w-5 h-5" />}
+              title="Ingestion summary unavailable"
+              description="Overview ingestion activity is currently unavailable from the backend."
+            />
           ) : !data?.recent_ingestion_runs || data.recent_ingestion_runs.length === 0 ? (
             <EmptyState
               icon={<GitBranch className="w-5 h-5" />}
@@ -338,6 +370,12 @@ export function OverviewPage() {
                 <div key={i} className="h-11 rounded-xl bg-[#F4F7FF] animate-pulse" />
               ))}
             </div>
+          ) : overviewUnavailable ? (
+            <EmptyState
+              icon={<Activity className="w-5 h-5" />}
+              title="Activity summary unavailable"
+              description="Overview marketing activity is currently unavailable from the backend."
+            />
           ) : !data?.marketing_activity_summary || data.marketing_activity_summary.length === 0 ? (
             <EmptyState
               icon={<Activity className="w-5 h-5" />}
@@ -386,6 +424,12 @@ export function OverviewPage() {
                 <div key={i} className="h-11 rounded-xl bg-[#F4F7FF] animate-pulse" />
               ))}
             </div>
+          ) : overviewUnavailable ? (
+            <EmptyState
+              icon={<Inbox className="w-5 h-5" />}
+              title="Unassigned summary unavailable"
+              description="Overview unassigned record previews are currently unavailable from the backend."
+            />
           ) : !data?.unassigned_records || data.unassigned_records.length === 0 ? (
             <EmptyState
               icon={<Inbox className="w-5 h-5" />}

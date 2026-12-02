@@ -8,18 +8,22 @@ import {
   Layers,
   ListTodo,
   Phone,
+  PhoneCall,
   PhoneOff,
   Search,
 } from 'lucide-react';
 import {
   getEmployeeWorkQueue,
   markAssignmentMarketed,
+  recordEmployeeCallAttempt,
 } from '../../api/assignments.api';
 import {
   getAdminEmployeeWorkQueue,
   markAdminEmployeeAssignmentMarketed,
+  recordAdminEmployeeCallAttempt,
 } from '../../api/employees.api';
 import { ConfirmMarketedModal } from '../../components/modals/ConfirmMarketedModal';
+import { RecordCallAttemptModal } from '../../components/modals/RecordCallAttemptModal';
 import { RecordDetailsDrawer } from '../../components/modals/RecordDetailsDrawer';
 import { EmptyState, ErrorState, TableSkeleton } from '../../components/shared/StatePanels';
 import { StatusBadge } from '../../components/shared/StatusBadge';
@@ -27,7 +31,13 @@ import { Pagination } from '../../components/tables/Pagination';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { useDebounce } from '../../hooks/useDebounce';
-import type { EmployeeQueueItem, IntelligenceRecord, PaginationMeta } from '../../types';
+import type {
+  AdminEmployeeQueueItem,
+  EmployeeQueueItem,
+  IntelligenceRecord,
+  PaginationMeta,
+  RecordCallAttemptPayload,
+} from '../../types';
 import {
   buildTelHref,
   formatAmount,
@@ -42,26 +52,8 @@ export interface EmployeeWorkQueuePageProps {
   embedded?: boolean;
 }
 
-function sanitizeEmployeeQueueItem(item: EmployeeQueueItem): EmployeeQueueItem {
-  return {
-    assignment_id: item.assignment_id,
-    record_id: item.record_id,
-    assigned_at: item.assigned_at ?? null,
-    work_date: item.work_date ?? null,
-    name: item.name ?? null,
-    phone: item.phone ?? null,
-    call_status: item.call_status ?? null,
-    call_outcome: item.call_outcome ?? null,
-    call_notes: item.call_notes ?? null,
-    callback_at: item.callback_at ?? null,
-    last_attempted_at: item.last_attempted_at ?? null,
-    attempt_count: item.attempt_count ?? null,
-    call_attempts: Array.isArray(item.call_attempts) ? item.call_attempts : null,
-  };
-}
-
 function toIntelligenceRecord(
-  item: EmployeeQueueItem,
+  item: EmployeeQueueItem | AdminEmployeeQueueItem,
   isAdminScoped: boolean,
   employeeId?: number | string,
   employeeName?: string
@@ -84,18 +76,19 @@ function toIntelligenceRecord(
     return base;
   }
 
+  const adminItem = item as AdminEmployeeQueueItem;
   return {
     ...base,
-    transaction_timestamp: item.transaction_timestamp,
-    amount: item.amount,
-    ref_no: item.ref_no,
-    sent_on: item.sent_on,
-    status: item.status || 'pending',
-    amount_group: item.amount_group,
-    source_type: item.source_type,
-    cluster: item.cluster,
-    source_status: item.source_status,
-    import_date: item.import_date,
+    transaction_timestamp: adminItem.transaction_timestamp,
+    amount: adminItem.amount,
+    ref_no: adminItem.ref_no,
+    sent_on: adminItem.sent_on,
+    status: adminItem.status || 'pending',
+    amount_group: adminItem.amount_group,
+    source_type: adminItem.source_type,
+    cluster: adminItem.cluster,
+    source_status: adminItem.source_status,
+    import_date: adminItem.import_date,
     assigned_employee:
       employeeName && employeeId !== undefined
         ? { id: Number(employeeId), name: employeeName }
@@ -123,7 +116,7 @@ export function EmployeeWorkQueuePage({
     isAdmin && employeeId !== undefined && employeeId !== null
   );
 
-  const [items, setItems] = useState<EmployeeQueueItem[]>([]);
+  const [items, setItems] = useState<Array<EmployeeQueueItem | AdminEmployeeQueueItem>>([]);
   const [meta, setMeta] = useState<PaginationMeta>({
     current_page: 1,
     last_page: 1,
@@ -143,9 +136,19 @@ export function EmployeeWorkQueuePage({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
-  const [inspectedItem, setInspectedItem] = useState<EmployeeQueueItem | null>(null);
+  const [inspectedItem, setInspectedItem] = useState<
+    EmployeeQueueItem | AdminEmployeeQueueItem | null
+  >(null);
 
-  const [confirmItem, setConfirmItem] = useState<EmployeeQueueItem | null>(null);
+  const [callAttemptItem, setCallAttemptItem] = useState<
+    EmployeeQueueItem | AdminEmployeeQueueItem | null
+  >(null);
+  const [callSubmitting, setCallSubmitting] = useState(false);
+  const [callError, setCallError] = useState<unknown>(null);
+
+  const [confirmItem, setConfirmItem] = useState<
+    EmployeeQueueItem | AdminEmployeeQueueItem | null
+  >(null);
   const [markingSubmitting, setMarkingSubmitting] = useState(false);
   const [markingError, setMarkingError] = useState<string | null>(null);
 
@@ -175,13 +178,18 @@ export function EmployeeWorkQueuePage({
         isAdminScoped && employeeId !== undefined
           ? await getAdminEmployeeWorkQueue(employeeId, query)
           : await getEmployeeWorkQueue(query);
-      const nextItems = isAdminScoped
-        ? result.data
-        : result.data.map(sanitizeEmployeeQueueItem);
+      const nextItems = result.data;
       setItems(nextItems);
       setMeta(result.meta);
+      setInspectedItem((prev) =>
+        prev
+          ? nextItems.find((i) => i.assignment_id === prev.assignment_id) || null
+          : null
+      );
+      return nextItems;
     } catch (err) {
       setError(err);
+      return null;
     } finally {
       setLoading(false);
     }
@@ -204,32 +212,37 @@ export function EmployeeWorkQueuePage({
     setPage(1);
   }, [debouncedSearch, clusterFilter, amountGroupFilter]);
 
+  const adminItems = useMemo(
+    () => (isAdminScoped ? (items as AdminEmployeeQueueItem[]) : []),
+    [isAdminScoped, items]
+  );
+
   const clusters = useMemo(() => {
     if (!isAdminScoped) return [];
     const set = new Set<string>();
-    items.forEach((item) => {
+    adminItems.forEach((item) => {
       if (item.cluster) set.add(item.cluster);
     });
     return Array.from(set);
-  }, [isAdminScoped, items]);
+  }, [isAdminScoped, adminItems]);
 
   const amountGroups = useMemo(() => {
     if (!isAdminScoped) return [];
     const set = new Set<string>();
-    items.forEach((item) => {
+    adminItems.forEach((item) => {
       if (item.amount_group) set.add(item.amount_group);
     });
     return Array.from(set);
-  }, [isAdminScoped, items]);
+  }, [isAdminScoped, adminItems]);
 
   const hasClusters = isAdminScoped && clusters.length > 0;
 
   const groupedItems = useMemo(() => {
     if (!isAdminScoped || !groupByCluster || !hasClusters) {
-      return [{ clusterName: null as string | null, records: items }];
+      return [{ clusterName: null as string | null, records: adminItems }];
     }
-    const groups = new Map<string, EmployeeQueueItem[]>();
-    items.forEach((item) => {
+    const groups = new Map<string, AdminEmployeeQueueItem[]>();
+    adminItems.forEach((item) => {
       const key = item.cluster || 'Unclustered';
       const existing = groups.get(key) || [];
       existing.push(item);
@@ -239,7 +252,7 @@ export function EmployeeWorkQueuePage({
       clusterName,
       records,
     }));
-  }, [isAdminScoped, groupByCluster, hasClusters, items]);
+  }, [isAdminScoped, groupByCluster, hasClusters, adminItems]);
 
   const toggleExpand = (key: string) => {
     setExpandedIds((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -289,6 +302,77 @@ export function EmployeeWorkQueuePage({
       );
     } finally {
       setMarkingSubmitting(false);
+    }
+  };
+
+  const handleRecordCallAttempt = async (payload: RecordCallAttemptPayload) => {
+    if (!callAttemptItem || callSubmitting) return;
+    setCallSubmitting(true);
+    setCallError(null);
+
+    const targetAssignmentId = callAttemptItem.assignment_id;
+    const customerLabel = callAttemptItem.name || `Customer #${callAttemptItem.record_id}`;
+
+    try {
+      const response =
+        isAdminScoped && employeeId !== undefined
+          ? await recordAdminEmployeeCallAttempt(
+              employeeId,
+              targetAssignmentId,
+              payload
+            )
+          : await recordEmployeeCallAttempt(targetAssignmentId, payload);
+
+      const refreshed = await loadQueue();
+
+      // If backend returned an updated assignment/attempt directly and queue reload didn't include it yet, merge safely
+      if (refreshed && response.call_attempt) {
+        setItems((prev) =>
+          prev.map((entry) => {
+            if (entry.assignment_id !== targetAssignmentId) return entry;
+            const existingAttempts = Array.isArray(entry.call_attempts)
+              ? entry.call_attempts
+              : [];
+            const hasReturnedAttempt =
+              response.call_attempt?.id !== undefined &&
+              existingAttempts.some((a) => a.id === response.call_attempt?.id);
+
+            return {
+              ...entry,
+              call_outcome: response.assignment?.call_outcome ?? entry.call_outcome ?? payload.outcome,
+              call_notes: response.assignment?.call_notes ?? entry.call_notes ?? payload.notes ?? entry.call_notes,
+              callback_at:
+                response.assignment?.callback_at !== undefined
+                  ? response.assignment.callback_at
+                  : payload.callback_at ?? entry.callback_at,
+              last_attempted_at:
+                response.assignment?.last_attempted_at ??
+                response.call_attempt?.attempted_at ??
+                entry.last_attempted_at,
+              attempt_count:
+                response.assignment?.attempt_count ??
+                entry.attempt_count ??
+                existingAttempts.length + (hasReturnedAttempt ? 0 : 1),
+              call_attempts: hasReturnedAttempt
+                ? existingAttempts
+                : [response.call_attempt!, ...existingAttempts],
+            };
+          })
+        );
+      }
+
+      showToast({
+        variant: 'success',
+        title: 'Call attempt recorded',
+        description: `Logged call outcome for ${customerLabel}.`,
+      });
+
+      setCallAttemptItem(null);
+      onQueueUpdated?.();
+    } catch (err) {
+      setCallError(err);
+    } finally {
+      setCallSubmitting(false);
     }
   };
 
@@ -580,6 +664,18 @@ export function EmployeeWorkQueuePage({
                               <button
                                 type="button"
                                 onClick={() => {
+                                  setCallError(null);
+                                  setCallAttemptItem(item);
+                                }}
+                                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#3979EF]/30 bg-[#F4F7FF] text-[12.5px] font-semibold text-[#3979EF] hover:bg-[#3979EF] hover:text-white transition-colors whitespace-nowrap cursor-pointer"
+                              >
+                                <PhoneCall className="w-3.5 h-3.5" />
+                                <span>Log Call</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => {
                                   setMarkingError(null);
                                   setConfirmItem(item);
                                 }}
@@ -653,6 +749,14 @@ export function EmployeeWorkQueuePage({
                             <p className="font-semibold text-[#17243A]">
                               {item.name || 'Unnamed Customer'}
                             </p>
+                            {item.phone && buildTelHref(item.phone) && (
+                              <a
+                                href={buildTelHref(item.phone)!}
+                                className="block font-mono text-[12.5px] text-[#3979EF] hover:underline tabular-nums mt-0.5"
+                              >
+                                {item.phone}
+                              </a>
+                            )}
                             <p className="text-[11.5px] text-[#718096] tabular-nums mt-0.5">
                               Assigned{' '}
                               {formatNairobiDateTime(
@@ -735,6 +839,18 @@ export function EmployeeWorkQueuePage({
                               >
                                 <Eye className="w-3.5 h-3.5 text-[#718096]" />
                                 <span>Details</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setCallError(null);
+                                  setCallAttemptItem(item);
+                                }}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-[#3979EF]/30 bg-[#F4F7FF] text-[12px] font-semibold text-[#3979EF] hover:bg-[#3979EF] hover:text-white transition-colors whitespace-nowrap cursor-pointer"
+                              >
+                                <PhoneCall className="w-3.5 h-3.5" />
+                                <span>Log Call</span>
                               </button>
 
                               <button
@@ -825,6 +941,14 @@ export function EmployeeWorkQueuePage({
                         <p className="text-[15px] font-semibold text-[#17243A] truncate">
                           {item.name || 'Unnamed Customer'}
                         </p>
+                        {item.phone && buildTelHref(item.phone) && (
+                          <a
+                            href={buildTelHref(item.phone)!}
+                            className="block font-mono text-[12.5px] text-[#3979EF] hover:underline tabular-nums mt-0.5"
+                          >
+                            {item.phone}
+                          </a>
+                        )}
                         <p className="text-[12px] text-[#718096] tabular-nums mt-0.5">
                           Assigned{' '}
                           {formatNairobiDateTime(item.assigned_at || item.work_date)}
@@ -905,6 +1029,18 @@ export function EmployeeWorkQueuePage({
                       <button
                         type="button"
                         onClick={() => {
+                          setCallError(null);
+                          setCallAttemptItem(item);
+                        }}
+                        className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-[#3979EF]/30 bg-[#F4F7FF] text-[12px] font-semibold text-[#3979EF]"
+                      >
+                        <PhoneCall className="w-3.5 h-3.5" />
+                        <span>Log Call</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
                           setMarkingError(null);
                           setConfirmItem(item);
                         }}
@@ -944,6 +1080,14 @@ export function EmployeeWorkQueuePage({
             : undefined
         }
         showSensitiveFields={isAdminScoped}
+        onRecordCallAttempt={
+          inspectedItem
+            ? () => {
+                setCallError(null);
+                setCallAttemptItem(inspectedItem);
+              }
+            : undefined
+        }
         extraRows={
           inspectedItem
             ? [
@@ -965,6 +1109,19 @@ export function EmployeeWorkQueuePage({
             : undefined
         }
         onClose={() => setInspectedItem(null)}
+      />
+
+      <RecordCallAttemptModal
+        item={callAttemptItem}
+        submitting={callSubmitting}
+        error={callError}
+        onCancel={() => {
+          if (!callSubmitting) {
+            setCallAttemptItem(null);
+            setCallError(null);
+          }
+        }}
+        onSubmit={handleRecordCallAttempt}
       />
 
       <ConfirmMarketedModal

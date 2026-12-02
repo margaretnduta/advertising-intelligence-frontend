@@ -15,6 +15,7 @@ interface RecordDetailsDrawerProps {
   subtitle?: string;
   extraRows?: Array<{ label: string; value: React.ReactNode }>;
   showSensitiveFields?: boolean;
+  onRecordCallAttempt?: () => void;
   onClose: () => void;
 }
 
@@ -24,6 +25,7 @@ export function RecordDetailsDrawer({
   subtitle,
   extraRows,
   showSensitiveFields = true,
+  onRecordCallAttempt,
   onClose,
 }: RecordDetailsDrawerProps) {
   if (!record) return null;
@@ -179,17 +181,19 @@ export function RecordDetailsDrawer({
     : [
         { label: 'Customer Name', value: record.name || 'Unnamed Customer' },
         {
-          label: 'Call Customer',
+          label: 'Phone Number',
           value: telHref ? (
-            <a
-              href={telHref}
-              aria-label="Call customer"
-              title="Call customer"
-              className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border border-[#3979EF]/30 bg-[#F4F7FF] text-[12.5px] font-semibold text-[#3979EF] hover:bg-[#3979EF] hover:text-white transition-colors"
-            >
-              <Phone className="w-3.5 h-3.5" />
-              <span>Call Customer</span>
-            </a>
+            <div className="inline-flex items-center justify-end gap-2">
+              <a
+                href={telHref}
+                aria-label={`Call ${record.name || 'customer'}`}
+                title="Call customer"
+                className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border border-[#3979EF]/30 bg-[#F4F7FF] text-[12.5px] font-semibold text-[#3979EF] hover:bg-[#3979EF] hover:text-white transition-colors font-mono tabular-nums"
+              >
+                <Phone className="w-3.5 h-3.5" />
+                <span>{record.phone}</span>
+              </a>
+            </div>
           ) : (
             <span className="text-[#718096]">Phone number unavailable</span>
           ),
@@ -296,11 +300,23 @@ export function RecordDetailsDrawer({
             ))}
           </dl>
 
-          {(!showSensitiveFields || callAttempts.length > 0) && (
+          {(!showSensitiveFields || callAttempts.length > 0 || onRecordCallAttempt) && (
             <div className="pt-4 border-t border-[#E5EAF2]">
-              <h3 className="font-display text-[14px] font-semibold text-[#17243A] mb-3">
-                Call History
-              </h3>
+              <div className="flex items-center justify-between gap-3 mb-3">
+                <h3 className="font-display text-[14px] font-semibold text-[#17243A]">
+                  Call History
+                </h3>
+                {onRecordCallAttempt && (
+                  <button
+                    type="button"
+                    onClick={onRecordCallAttempt}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#3979EF]/30 bg-[#F4F7FF] text-[12px] font-semibold text-[#3979EF] hover:bg-[#3979EF] hover:text-white transition-colors cursor-pointer"
+                  >
+                    <Phone className="w-3.5 h-3.5" />
+                    <span>Record Call Attempt</span>
+                  </button>
+                )}
+              </div>
               {callAttempts.length === 0 ? (
                 <p className="text-[13px] text-[#718096] rounded-xl bg-[#F4F7FF] border border-[#E5EAF2] px-4 py-3">
                   No call attempts recorded yet.

@@ -1,14 +1,21 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { Clock, Globe, Loader2, RefreshCw, Save, Sliders } from 'lucide-react';
-import { ApiError } from '../../api/client';
+import React, { useState } from 'react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  Clock,
+  Globe,
+  Loader2,
+  Play,
+  Sliders,
+} from 'lucide-react';
 import {
   BASELINE_DISTRIBUTION_SETTINGS,
-  getDistributionSettings,
-  updateDistributionSettings,
+  runSports369Distribution,
+  updateAutomaticDistribution,
 } from '../../api/settings.api';
-import { ErrorState } from '../../components/shared/StatePanels';
 import { useToast } from '../../context/ToastContext';
-import type { DistributionSettings } from '../../types';
+import type { Sports369DistributionRunResponse } from '../../types';
+import { formatNumber } from '../../utils/formatters';
 
 const STRATEGY_LABELS: Record<string, string> = {
   least_pending_round_robin: 'Least pending with fair rotating allocation',
@@ -21,75 +28,84 @@ function formatTimeShort(timeStr: string): string {
 export function DistributionSettingsPage() {
   const { showToast } = useToast();
 
-  const [settings, setSettings] = useState<DistributionSettings>(
-    BASELINE_DISTRIBUTION_SETTINGS
+  const [automaticEnabled, setAutomaticEnabled] = useState<boolean>(
+    BASELINE_DISTRIBUTION_SETTINGS.automatic_distribution_enabled
   );
-  const [draft, setDraft] = useState<DistributionSettings>(
-    BASELINE_DISTRIBUTION_SETTINGS
-  );
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [backendSupported, setBackendSupported] = useState(false);
-  const [error, setError] = useState<unknown>(null);
+  const [automaticSyncedFromBackend, setAutomaticSyncedFromBackend] = useState(false);
+  const [togglingAutomatic, setTogglingAutomatic] = useState(false);
+  const [toggleError, setToggleError] = useState<string | null>(null);
 
-  const loadSettings = useCallback(async () => {
-    setLoading(true);
-    setError(null);
+  const [runningSports369, setRunningSports369] = useState(false);
+  const [runError, setRunError] = useState<string | null>(null);
+  const [lastRunResult, setLastRunResult] =
+    useState<Sports369DistributionRunResponse | null>(null);
+
+  const handleToggleAutomatic = async () => {
+    if (togglingAutomatic) return;
+    const nextEnabled = !automaticEnabled;
+    setTogglingAutomatic(true);
+    setToggleError(null);
+
     try {
-      const result = await getDistributionSettings();
-      setSettings(result);
-      setDraft(result);
-      setBackendSupported(true);
-    } catch (err) {
-      if (err instanceof ApiError && err.isIntegrationPending) {
-        setBackendSupported(false);
-        setSettings(BASELINE_DISTRIBUTION_SETTINGS);
-        setDraft(BASELINE_DISTRIBUTION_SETTINGS);
-      } else {
-        setError(err);
-      }
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    loadSettings();
-  }, [loadSettings]);
-
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!backendSupported) return;
-
-    setSaving(true);
-    try {
-      const updated = await updateDistributionSettings(draft);
-      setSettings(updated);
-      setDraft(updated);
+      const response = await updateAutomaticDistribution(nextEnabled);
+      const confirmedState =
+        response.automatic_distribution_enabled ?? response.enabled ?? nextEnabled;
+      setAutomaticEnabled(Boolean(confirmedState));
+      setAutomaticSyncedFromBackend(true);
       showToast({
         variant: 'success',
-        title: 'Distribution settings updated',
-        description: 'Your distribution settings have been saved.',
+        title: `Automatic distribution ${confirmedState ? 'enabled' : 'disabled'}`,
+        description:
+          response.message ||
+          `Automatic distribution is now ${confirmedState ? 'enabled' : 'disabled'}.`,
       });
     } catch (err) {
+      const message =
+        err instanceof Error
+          ? err.message
+          : 'Unable to update automatic distribution setting.';
+      setToggleError(message);
       showToast({
         variant: 'error',
-        title: 'Unable to save settings',
-        description:
-          err instanceof Error
-            ? err.message
-            : 'Unable to save distribution settings. Please try again.',
+        title: 'Unable to update automatic distribution',
+        description: message,
       });
     } finally {
-      setSaving(false);
+      setTogglingAutomatic(false);
     }
   };
 
-  const hasChanges =
-    draft.automatic_distribution_enabled !== settings.automatic_distribution_enabled ||
-    draft.assignment_strategy !== settings.assignment_strategy ||
-    draft.timezone !== settings.timezone ||
-    draft.daily_distribution_time !== settings.daily_distribution_time;
+  const handleRunSports369 = async () => {
+    if (runningSports369) return;
+    setRunningSports369(true);
+    setRunError(null);
+
+    try {
+      const result = await runSports369Distribution();
+      setLastRunResult(result);
+      showToast({
+        variant: 'success',
+        title: 'Sports369 distribution completed',
+        description:
+          result.message || 'Sports369 record distribution run was triggered successfully.',
+      });
+    } catch (err) {
+      const message =
+        err instanceof Error
+          ? err.message
+          : 'Unable to trigger Sports369 distribution run.';
+      setRunError(message);
+      showToast({
+        variant: 'error',
+        title: 'Distribution run failed',
+        description: message,
+      });
+    } finally {
+      setRunningSports369(false);
+    }
+  };
+
+  const settings = BASELINE_DISTRIBUTION_SETTINGS;
 
   return (
     <div className="space-y-6 max-w-4xl">
@@ -98,78 +114,141 @@ export function DistributionSettingsPage() {
           Distribution Settings
         </h2>
         <p className="text-[13.5px] text-[#718096] mt-0.5">
-          Configure automated assignment rules, business timezone, and daily distribution schedule.
+          Control automatic record distribution, trigger manual Sports369 runs, and review baseline schedule rules.
         </p>
       </div>
 
-      {Boolean(error) && <ErrorState error={error} onRetry={loadSettings} />}
+      <div className="rounded-2xl border border-[#E5EAF2] bg-white px-5 py-4">
+        <p className="text-[13.5px] font-semibold text-[#17243A]">
+          General schedule configuration is read-only
+        </p>
+        <p className="text-[12.5px] text-[#718096] mt-0.5">
+          Automatic distribution defaults to disabled until updated. Strategy, timezone, and daily schedule values reflect system defaults while general settings retrieval is unavailable from the backend.
+        </p>
+      </div>
 
-      {!loading && !backendSupported && !error && (
-        <div className="rounded-2xl border border-[#E5EAF2] bg-white px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <p className="text-[13.5px] font-semibold text-[#17243A]">
-              Settings are currently read-only
-            </p>
-            <p className="text-[12.5px] text-[#718096] mt-0.5">
-              Showing the current default configuration. Editing is temporarily unavailable.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={loadSettings}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#E5EAF2] bg-[#F4F7FF] text-[12.5px] font-medium text-[#17243A] hover:bg-[#EDF3FF] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-            <span>Refresh</span>
-          </button>
-        </div>
-      )}
-
-      <form onSubmit={handleSave} className="space-y-5">
+      <div className="space-y-5">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
           {/* Automatic Distribution */}
           <div className="bg-white rounded-2xl border border-[#E5EAF2] p-5 shadow-[0_2px_10px_rgba(23,36,58,0.03)] flex flex-col justify-between">
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <div className="flex items-center gap-2 mb-1.5">
-                  <Sliders className="w-4 h-4 text-[#3979EF]" />
-                  <h3 className="font-display text-[15px] font-semibold text-[#17243A]">
-                    Automatic distribution
-                  </h3>
+            <div>
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <div className="flex items-center gap-2 mb-1.5">
+                    <Sliders className="w-4 h-4 text-[#3979EF]" />
+                    <h3 className="font-display text-[15px] font-semibold text-[#17243A]">
+                      Automatic distribution
+                    </h3>
+                  </div>
+                  <p className="text-[13px] text-[#718096] leading-relaxed">
+                    Automatically allocate eligible intelligence records to active employees.
+                  </p>
                 </div>
-                <p className="text-[13px] text-[#718096] leading-relaxed">
-                  Automatically allocate eligible intelligence records to active employees.
-                </p>
+
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={automaticEnabled}
+                  aria-label="Toggle automatic distribution"
+                  disabled={togglingAutomatic}
+                  onClick={handleToggleAutomatic}
+                  className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#3979EF] ${
+                    automaticEnabled ? 'bg-[#3979EF]' : 'bg-[#CBD5E1]'
+                  } ${togglingAutomatic ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'}`}
+                >
+                  <span
+                    className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow-xs transform transition duration-200 ${
+                      automaticEnabled ? 'translate-x-5' : 'translate-x-0'
+                    }`}
+                  />
+                </button>
               </div>
 
-              <button
-                type="button"
-                role="switch"
-                aria-checked={draft.automatic_distribution_enabled}
-                disabled={!backendSupported || loading}
-                onClick={() =>
-                  setDraft((prev) => ({
-                    ...prev,
-                    automatic_distribution_enabled: !prev.automatic_distribution_enabled,
-                  }))
-                }
-                className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#3979EF] ${
-                  draft.automatic_distribution_enabled ? 'bg-[#3979EF]' : 'bg-[#CBD5E1]'
-                } ${!backendSupported || loading ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'}`}
-              >
-                <span
-                  className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow-xs transform transition duration-200 ${
-                    draft.automatic_distribution_enabled ? 'translate-x-5' : 'translate-x-0'
-                  }`}
-                />
-              </button>
+              {toggleError && (
+                <div className="mt-3 rounded-xl border border-[#DC5656]/25 bg-[#FEF2F2] px-3 py-2 flex items-start gap-2 text-[12px] text-[#B91C1C]">
+                  <AlertCircle className="w-3.5 h-3.5 mt-0.5 shrink-0" />
+                  <span>{toggleError}</span>
+                </div>
+              )}
             </div>
 
             <div className="mt-4 pt-3.5 border-t border-[#E5EAF2] flex items-center justify-between text-[13px]">
-              <span className="text-[#718096]">Current state</span>
-              <span className="font-semibold text-[#16A36A]">
-                {draft.automatic_distribution_enabled ? 'Enabled' : 'Disabled'}
+              <span className="text-[#718096]">
+                {togglingAutomatic
+                  ? 'Updating setting...'
+                  : automaticSyncedFromBackend
+                    ? 'Confirmed state'
+                    : 'Default state (unconfirmed)'}
               </span>
+              <span
+                className={`font-semibold ${
+                  automaticEnabled ? 'text-[#16A36A]' : 'text-[#526075]'
+                }`}
+              >
+                {automaticEnabled ? 'Enabled' : 'Disabled'}
+              </span>
+            </div>
+          </div>
+
+          {/* Manual Sports369 Distribution Run */}
+          <div className="bg-white rounded-2xl border border-[#E5EAF2] p-5 shadow-[0_2px_10px_rgba(23,36,58,0.03)] flex flex-col justify-between">
+            <div>
+              <div className="flex items-center gap-2 mb-1.5">
+                <Play className="w-4 h-4 text-[#3979EF]" />
+                <h3 className="font-display text-[15px] font-semibold text-[#17243A]">
+                  Sports369 distribution run
+                </h3>
+              </div>
+              <p className="text-[13px] text-[#718096] leading-relaxed">
+                Immediately trigger backend allocation for eligible Sports369 records across active employees.
+              </p>
+
+              {runError && (
+                <div className="mt-3 rounded-xl border border-[#DC5656]/25 bg-[#FEF2F2] px-3 py-2 flex items-start gap-2 text-[12px] text-[#B91C1C]">
+                  <AlertCircle className="w-3.5 h-3.5 mt-0.5 shrink-0" />
+                  <span>{runError}</span>
+                </div>
+              )}
+
+              {lastRunResult && !runError && (
+                <div className="mt-3 rounded-xl border border-[#16A36A]/25 bg-[#ECFDF5] px-3 py-2 flex items-start gap-2 text-[12px] text-[#15803D]">
+                  <CheckCircle2 className="w-3.5 h-3.5 mt-0.5 shrink-0" />
+                  <div>
+                    <p className="font-medium">
+                      {lastRunResult.message || 'Distribution run completed.'}
+                    </p>
+                    {(lastRunResult.distributed_count !== undefined ||
+                      lastRunResult.assigned_count !== undefined ||
+                      lastRunResult.skipped_count !== undefined) && (
+                      <p className="mt-0.5 text-[11.5px] tabular-nums">
+                        {lastRunResult.distributed_count !== undefined &&
+                          `Distributed: ${formatNumber(lastRunResult.distributed_count)} `}
+                        {lastRunResult.assigned_count !== undefined &&
+                          `Assigned: ${formatNumber(lastRunResult.assigned_count)} `}
+                        {lastRunResult.skipped_count !== undefined &&
+                          `Skipped: ${formatNumber(lastRunResult.skipped_count)}`}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="mt-4 pt-3.5 border-t border-[#E5EAF2] flex items-center justify-between gap-3">
+              <span className="text-[12.5px] text-[#718096]">Manual batch trigger</span>
+              <button
+                type="button"
+                onClick={handleRunSports369}
+                disabled={runningSports369}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#3979EF] text-white text-[13px] font-medium hover:bg-[#2C67D6] disabled:opacity-60 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                {runningSports369 ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Play className="w-3.5 h-3.5" />
+                )}
+                <span>{runningSports369 ? 'Running...' : 'Run Sports369 Distribution'}</span>
+              </button>
             </div>
           </div>
 
@@ -186,7 +265,7 @@ export function DistributionSettingsPage() {
 
             <div className="mt-4 pt-3.5 border-t border-[#E5EAF2]">
               <p className="text-[13.5px] font-medium text-[#17243A]">
-                {STRATEGY_LABELS[draft.assignment_strategy] || draft.assignment_strategy}
+                {STRATEGY_LABELS[settings.assignment_strategy] || settings.assignment_strategy}
               </p>
             </div>
           </div>
@@ -207,15 +286,15 @@ export function DistributionSettingsPage() {
 
             <div className="mt-4 pt-3.5 border-t border-[#E5EAF2]">
               <p className="text-[14px] font-semibold text-[#17243A]">
-                {draft.timezone === 'Africa/Nairobi'
+                {settings.timezone === 'Africa/Nairobi'
                   ? 'Africa/Nairobi (UTC+3)'
-                  : draft.timezone}
+                  : settings.timezone}
               </p>
             </div>
           </div>
 
           {/* Daily Distribution Time */}
-          <div className="bg-white rounded-2xl border border-[#E5EAF2] p-5 shadow-[0_2px_10px_rgba(23,36,58,0.03)] flex flex-col justify-between">
+          <div className="bg-white rounded-2xl border border-[#E5EAF2] p-5 shadow-[0_2px_10px_rgba(23,36,58,0.03)] flex flex-col justify-between md:col-span-2">
             <div>
               <div className="flex items-center gap-2 mb-1.5">
                 <Clock className="w-4 h-4 text-[#3979EF]" />
@@ -230,44 +309,13 @@ export function DistributionSettingsPage() {
 
             <div className="mt-4 pt-3.5 border-t border-[#E5EAF2] flex items-center justify-between gap-3">
               <span className="text-[13px] text-[#718096]">Scheduled run</span>
-              {backendSupported ? (
-                <input
-                  type="time"
-                  value={formatTimeShort(draft.daily_distribution_time)}
-                  onChange={(e) =>
-                    setDraft((prev) => ({
-                      ...prev,
-                      daily_distribution_time: `${e.target.value}:00`,
-                    }))
-                  }
-                  className="h-9 px-3 rounded-lg border border-[#E5EAF2] font-mono text-[13.5px] text-[#17243A] focus:outline-none focus:border-[#3979EF]"
-                />
-              ) : (
-                <span className="font-mono text-[15px] font-semibold text-[#17243A] tabular-nums">
-                  {formatTimeShort(draft.daily_distribution_time)}
-                </span>
-              )}
+              <span className="font-mono text-[15px] font-semibold text-[#17243A] tabular-nums">
+                {formatTimeShort(settings.daily_distribution_time)}
+              </span>
             </div>
           </div>
         </div>
-
-        {backendSupported && (
-          <div className="flex justify-end">
-            <button
-              type="submit"
-              disabled={!hasChanges || saving}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#3979EF] text-white text-[13.5px] font-medium hover:bg-[#2C67D6] disabled:opacity-50 transition-colors cursor-pointer"
-            >
-              {saving ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <Save className="w-4 h-4" />
-              )}
-              <span>{saving ? 'Saving...' : 'Save Distribution Settings'}</span>
-            </button>
-          </div>
-        )}
-      </form>
+      </div>
     </div>
   );
 }

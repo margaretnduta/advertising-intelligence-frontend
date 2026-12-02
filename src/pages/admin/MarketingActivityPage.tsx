@@ -16,9 +16,9 @@ import {
 export function MarketingActivityPage() {
   const [items, setItems] = useState<MarketingActivityRecord[]>([]);
   const [employees, setEmployees] = useState<Employee[]>([]);
-  const [totals, setTotals] = useState<{ total_marketed: number; today_marketed?: number }>({
-    total_marketed: 0,
-  });
+  const [totals, setTotals] = useState<{ total_marketed: number; today_marketed?: number } | null>(
+    null
+  );
   const [meta, setMeta] = useState<PaginationMeta>({
     current_page: 1,
     last_page: 1,
@@ -56,10 +56,9 @@ export function MarketingActivityPage() {
       });
       setItems(result.data);
       setMeta(result.meta);
-      if (result.totals) {
-        setTotals(result.totals);
-      }
+      setTotals(result.totals || null);
     } catch (err) {
+      setTotals(null);
       setError(err);
     } finally {
       setLoading(false);
@@ -90,14 +89,16 @@ export function MarketingActivityPage() {
           <div className="bg-white rounded-xl border border-[#E5EAF2] px-4 py-2.5">
             <span className="block text-[11px] text-[#718096]">Total Marketed</span>
             <span className="font-display text-[18px] font-semibold text-[#17243A] tabular-nums">
-              {formatNumber(totals.total_marketed)}
+              {loading || Boolean(error) || !totals
+                ? '—'
+                : formatNumber(totals.total_marketed)}
             </span>
           </div>
-          {totals.today_marketed !== undefined && (
+          {totals?.today_marketed !== undefined && !error && (
             <div className="bg-white rounded-xl border border-[#E5EAF2] px-4 py-2.5">
               <span className="block text-[11px] text-[#718096]">Today</span>
               <span className="font-display text-[18px] font-semibold text-[#3979EF] tabular-nums">
-                {formatNumber(totals.today_marketed)}
+                {loading ? '—' : formatNumber(totals.today_marketed)}
               </span>
             </div>
           )}

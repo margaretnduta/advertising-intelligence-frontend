@@ -50,6 +50,15 @@ function normalizeUser(response: unknown): User {
     );
   }
 
+  const hasIsActive = rawUser.is_active !== undefined && rawUser.is_active !== null;
+  const resolvedIsActive = hasIsActive
+    ? rawUser.is_active === true ||
+      rawUser.is_active === 1 ||
+      rawUser.is_active === '1'
+    : rawUser.status !== undefined && rawUser.status !== null
+      ? String(rawUser.status).toLowerCase() === 'active'
+      : true;
+
   return {
     ...rawUser,
     id: Number(rawUser.id),
@@ -57,7 +66,8 @@ function normalizeUser(response: unknown): User {
     username: rawUser.username ? String(rawUser.username) : null,
     email: rawUser.email ? String(rawUser.email) : null,
     role: String(rawUser.role).toLowerCase() as User['role'],
-    is_active: rawUser.is_active === true || rawUser.is_active === 1,
+    is_active: resolvedIsActive,
+    status: resolvedIsActive ? 'active' : 'inactive',
   } as User;
 }
 

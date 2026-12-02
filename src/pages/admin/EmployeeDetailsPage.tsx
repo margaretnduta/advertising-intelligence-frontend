@@ -12,9 +12,9 @@ import {
   UserCheck,
   UserX,
 } from 'lucide-react';
-import { getAssignmentsOverview } from '../../api/assignments.api';
 import { ApiError } from '../../api/client';
 import {
+  getAdminEmployeeWorkQueue,
   getEmployeeById,
   getEmployees,
   updateEmployeeStatus,
@@ -25,7 +25,7 @@ import { EmptyState, ErrorState, TableSkeleton } from '../../components/shared/S
 import { StatusBadge } from '../../components/shared/StatusBadge';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
-import type { AssignmentItem, Employee } from '../../types';
+import type { AdminEmployeeQueueItem, Employee } from '../../types';
 import {
   formatAmount,
   formatNairobiDate,
@@ -40,8 +40,8 @@ export function EmployeeDetailsPage() {
   const { showToast } = useToast();
 
   const [employee, setEmployee] = useState<Employee | null>(null);
-  const [assignments, setAssignments] = useState<AssignmentItem[]>([]);
-  const [assignmentsPending, setAssignmentsPending] = useState(false);
+  const [assignments, setAssignments] = useState<AdminEmployeeQueueItem[]>([]);
+  const [assignmentsError, setAssignmentsError] = useState<unknown>(null);
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
@@ -55,7 +55,7 @@ export function EmployeeDetailsPage() {
     if (!id) return;
     setLoading(true);
     setError(null);
-    setAssignmentsPending(false);
+    setAssignmentsError(null);
 
     try {
       let resolvedEmployee: Employee | null = null;
@@ -77,15 +77,13 @@ export function EmployeeDetailsPage() {
       setEmployee(resolvedEmployee);
 
       try {
-        const assignmentsRes = await getAssignmentsOverview({
-          employee_id: id,
+        const workQueueRes = await getAdminEmployeeWorkQueue(id, {
           per_page: 20,
         });
-        setAssignments(assignmentsRes.assignments.data);
+        setAssignments(workQueueRes.data);
       } catch (assignErr) {
-        if (assignErr instanceof ApiError && assignErr.isIntegrationPending) {
-          setAssignmentsPending(true);
-        }
+        setAssignments([]);
+        setAssignmentsError(assignErr);
       }
     } catch (err) {
       setError(err);
@@ -328,19 +326,17 @@ export function EmployeeDetailsPage() {
                 </p>
               </div>
               <Link
-                to="/admin/assignments"
+                to={`/admin/employees/${employee.id}/work-queue`}
                 className="text-[13px] font-medium text-[#3979EF] hover:text-[#2C67D6] whitespace-nowrap"
               >
-                All Assignments
+                Open Work Queue
               </Link>
             </div>
 
-            {assignmentsPending ? (
-              <EmptyState
-                icon={<ClipboardCheck className="w-5 h-5" />}
-                title="Assignments unavailable"
-                description="Detailed assignment information for this employee is currently unavailable."
-              />
+            {Boolean(assignmentsError) ? (
+              <div className="p-5">
+                <ErrorState error={assignmentsError} onRetry={loadEmployeeDetails} />
+              </div>
             ) : assignments.length === 0 ? (
               <EmptyState
                 icon={<ClipboardCheck className="w-5 h-5" />}
@@ -356,36 +352,43 @@ export function EmployeeDetailsPage() {
                       <th className="py-3 px-4">Reference</th>
                       <th className="py-3 px-4 text-right">Amount</th>
                       <th className="py-3 px-4">Assigned At (EAT)</th>
-                      <th className="py-3 px-5">Status</th>
+                      <th className="py-3 px-5">Call / Queue Status</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#E5EAF2] text-[13.5px]">
-                    {assignments.map((item) => (
-                      <tr key={item.id} className="hover:bg-[#F4F7FF]/50 transition-colors">
-                        <td className="py-3.5 px-5">
-                          <p className="font-medium text-[#17243A]">
-                            {item.record?.name || `Record #${item.record_id}`}
-                          </p>
-                          {item.record?.phone && (
-                            <p className="font-mono text-[12px] text-[#718096] tabular-nums">
-                              {item.record.phone}
+                    {assignments.map((item) => {
+                      const statusValue =
+                        item.call_outcome || item.call_status || 'pending';
+                      return (
+                        <tr
+                          key={item.assignment_id}
+                          className="hover:bg-[#F4F7FF]/50 transition-colors"
+                        >
+                          <td className="py-3.5 px-5">
+                            <p className="font-medium text-[#17243A]">
+                              {item.name || `Record #${item.record_id}`}
                             </p>
-                          )}
-                        </td>
-                        <td className="py-3.5 px-4 font-mono text-[12.5px] text-[#526075] tabular-nums">
-                          {item.record?.ref_no || '—'}
-                        </td>
-                        <td className="py-3.5 px-4 text-right font-mono font-medium text-[#17243A] tabular-nums">
-                          {formatAmount(item.record?.amount)}
-                        </td>
-                        <td className="py-3.5 px-4 text-[#526075] tabular-nums whitespace-nowrap">
-                          {formatNairobiDateTime(item.assigned_at || item.work_date)}
-                        </td>
-                        <td className="py-3.5 px-5">
-                          <StatusBadge status={item.assignment_status} />
-                        </td>
-                      </tr>
-                    ))}
+                            {item.phone && (
+                              <p className="font-mono text-[12px] text-[#718096] tabular-nums">
+                                {item.phone}
+                              </p>
+                            )}
+                          </td>
+                          <td className="py-3.5 px-4 font-mono text-[12.5px] text-[#526075] tabular-nums">
+                            {item.ref_no || '—'}
+                          </td>
+                          <td className="py-3.5 px-4 text-right font-mono font-medium text-[#17243A] tabular-nums">
+                            {formatAmount(item.amount)}
+                          </td>
+                          <td className="py-3.5 px-4 text-[#526075] tabular-nums whitespace-nowrap">
+                            {formatNairobiDateTime(item.assigned_at || item.work_date)}
+                          </td>
+                          <td className="py-3.5 px-5">
+                            <StatusBadge status={statusValue} />
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>

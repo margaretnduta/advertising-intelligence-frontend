@@ -1,6 +1,6 @@
 import React from 'react';
 import { AlertCircle, CheckCircle2, Loader2, Phone, X } from 'lucide-react';
-import type { EmployeeQueueItem } from '../../types';
+import type { AdminEmployeeQueueItem, EmployeeQueueItem } from '../../types';
 import {
   buildTelHref,
   formatCallStatusLabel,
@@ -8,7 +8,7 @@ import {
 } from '../../utils/formatters';
 
 interface ConfirmMarketedModalProps {
-  item: EmployeeQueueItem | null;
+  item: (EmployeeQueueItem | AdminEmployeeQueueItem) | null;
   isAdminScoped?: boolean;
   submitting: boolean;
   error: string | null;
@@ -26,6 +26,7 @@ export function ConfirmMarketedModal({
 }: ConfirmMarketedModalProps) {
   if (!item) return null;
 
+  const adminItem = isAdminScoped ? (item as AdminEmployeeQueueItem) : null;
   const telHref = buildTelHref(item.phone);
   const callStatus = item.call_outcome || item.call_status;
 
@@ -75,21 +76,21 @@ export function ConfirmMarketedModal({
               </span>
             </div>
 
-            {isAdminScoped ? (
+            {adminItem ? (
               <>
                 <div className="flex items-center justify-between gap-3">
                   <span className="text-[#718096]">Phone number</span>
                   <span className="font-mono text-[#17243A] tabular-nums">
-                    {item.phone || '—'}
+                    {adminItem.phone || '—'}
                   </span>
                 </div>
                 <div className="flex items-center justify-between gap-3">
                   <span className="text-[#718096]">Transaction time</span>
                   <span className="text-[#17243A] text-right">
                     {formatNairobiDateTime(
-                      item.transaction_timestamp ||
-                        item.sent_on ||
-                        item.assigned_at
+                      adminItem.transaction_timestamp ||
+                        adminItem.sent_on ||
+                        adminItem.assigned_at
                     )}
                   </span>
                 </div>
@@ -97,16 +98,16 @@ export function ConfirmMarketedModal({
             ) : (
               <>
                 <div className="flex items-center justify-between gap-3">
-                  <span className="text-[#718096]">Call action</span>
+                  <span className="text-[#718096]">Phone number</span>
                   {telHref ? (
                     <a
                       href={telHref}
                       aria-label="Call customer"
                       title="Call customer"
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-[#3979EF]/30 bg-white text-[12px] font-medium text-[#3979EF] hover:bg-[#3979EF] hover:text-white transition-colors"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-[#3979EF]/30 bg-white text-[12px] font-mono font-medium text-[#3979EF] hover:bg-[#3979EF] hover:text-white transition-colors tabular-nums"
                     >
                       <Phone className="w-3.5 h-3.5" />
-                      <span>Call customer</span>
+                      <span>{item.phone}</span>
                     </a>
                   ) : (
                     <span className="text-[#718096]">Unavailable</span>

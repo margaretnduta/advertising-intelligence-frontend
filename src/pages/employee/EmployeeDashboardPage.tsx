@@ -15,12 +15,19 @@ import { StatCard } from '../../components/cards/StatCard';
 import { EmptyState, ErrorState } from '../../components/shared/StatePanels';
 import { StatusBadge } from '../../components/shared/StatusBadge';
 import { useAuth } from '../../context/AuthContext';
-import type { AssignmentItem, Employee, EmployeeDashboardData } from '../../types';
+import type {
+  AdminEmployeeDashboardData,
+  AssignmentItem,
+  Employee,
+  EmployeeAssignmentItem,
+  EmployeeDashboardData,
+} from '../../types';
 
 import {
   buildTelHref,
   formatAmount,
   formatNairobiDateTime,
+  formatNumber,
   formatTodayNairobi,
 } from '../../utils/formatters';
 
@@ -29,49 +36,6 @@ export interface EmployeeDashboardPageProps {
   employeeName?: string;
   workQueuePath?: string;
   onEmployeeLoaded?: (employee: Employee) => void;
-}
-
-function sanitizeEmployeeAssignment(item: AssignmentItem): AssignmentItem {
-  return {
-    id: item.id,
-    record_id: item.record_id,
-    employee_id: item.employee_id,
-    employee_name: item.employee_name,
-    assignment_status: item.assignment_status,
-    assigned_at: item.assigned_at,
-    work_date: item.work_date,
-    call_status: item.call_status,
-    call_outcome: item.call_outcome,
-    call_notes: item.call_notes,
-    callback_at: item.callback_at,
-    last_attempted_at: item.last_attempted_at,
-    attempt_count: item.attempt_count,
-    record: item.record
-      ? {
-          id: item.record.id,
-          name: item.record.name ?? null,
-          phone: item.record.phone ?? null,
-          call_status: item.record.call_status ?? null,
-          call_outcome: item.record.call_outcome ?? null,
-          call_notes: item.record.call_notes ?? null,
-          callback_at: item.record.callback_at ?? null,
-          last_attempted_at: item.record.last_attempted_at ?? null,
-          attempt_count: item.record.attempt_count ?? null,
-        }
-      : null,
-  };
-}
-
-function sanitizeEmployeeDashboardData(
-  raw: EmployeeDashboardData
-): EmployeeDashboardData {
-  return {
-    pending_assignments_count: raw.pending_assignments_count ?? 0,
-    completed_today_count: raw.completed_today_count ?? null,
-    recent_assignments: Array.isArray(raw.recent_assignments)
-      ? raw.recent_assignments.map(sanitizeEmployeeAssignment)
-      : [],
-  };
 }
 
 export function EmployeeDashboardPage({
@@ -85,7 +49,9 @@ export function EmployeeDashboardPage({
     isAdmin && employeeId !== undefined && employeeId !== null
   );
 
-  const [data, setData] = useState<EmployeeDashboardData | null>(null);
+  const [data, setData] = useState<
+    EmployeeDashboardData | AdminEmployeeDashboardData | null
+  >(null);
   const [resolvedEmployee, setResolvedEmployee] = useState<Employee | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
@@ -105,7 +71,7 @@ export function EmployeeDashboardPage({
         }
       } else {
         const result = await getEmployeeDashboard();
-        setData(sanitizeEmployeeDashboardData(result));
+        setData(result);
       }
     } catch (err) {
       setError(err);
@@ -229,8 +195,10 @@ export function EmployeeDashboardPage({
           />
         ) : (
           <div className="divide-y divide-[#E5EAF2]">
-            {data.recent_assignments.map((item) => {
-              const telHref = buildTelHref(item.record?.phone);
+            {data.recent_assignments.map((item: EmployeeAssignmentItem | AssignmentItem) => {
+              const adminItem = isAdminScoped ? (item as AssignmentItem) : null;
+              const phone = item.record?.phone ?? null;
+              const telHref = buildTelHref(phone);
               const callStatus =
                 item.call_outcome ||
                 item.call_status ||
@@ -239,6 +207,10 @@ export function EmployeeDashboardPage({
                 null;
               const callbackAt =
                 item.callback_at || item.record?.callback_at || null;
+              const lastAttemptedAt =
+                item.last_attempted_at || item.record?.last_attempted_at || null;
+              const attemptCount =
+                item.attempt_count ?? item.record?.attempt_count ?? null;
               const callNotes =
                 item.call_notes || item.record?.call_notes || null;
               const normalizedCallBadge =
@@ -252,23 +224,33 @@ export function EmployeeDashboardPage({
                   className="px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-[#F4F7FF]/50 transition-colors"
                 >
                   <div className="min-w-0 space-y-1">
-                    <p className="text-[14px] font-medium text-[#17243A] truncate">
-                      {item.record?.name || `Customer #${item.record_id}`}
-                    </p>
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                      <p className="text-[14px] font-medium text-[#17243A] truncate">
+                        {item.record?.name || `Customer #${item.record_id}`}
+                      </p>
+                      {!isAdminScoped && phone && telHref && (
+                        <a
+                          href={telHref}
+                          className="font-mono text-[12.5px] font-medium text-[#3979EF] hover:underline tabular-nums"
+                        >
+                          {phone}
+                        </a>
+                      )}
+                    </div>
 
-                    {isAdminScoped ? (
+                    {adminItem ? (
                       <p className="text-[12.5px] text-[#718096] tabular-nums">
-                        {item.record?.phone || 'No phone'}
+                        {adminItem.record?.phone || 'No phone'}
                         {' · '}
                         Transaction:{' '}
                         {formatNairobiDateTime(
-                          item.record?.transaction_timestamp ||
-                            item.record?.sent_on
+                          adminItem.record?.transaction_timestamp ||
+                            adminItem.record?.sent_on
                         )}
                         {' · '}
                         Assigned:{' '}
                         {formatNairobiDateTime(
-                          item.assigned_at || item.work_date
+                          adminItem.assigned_at || adminItem.work_date
                         )}
                       </p>
                     ) : (
@@ -279,6 +261,18 @@ export function EmployeeDashboardPage({
                             item.assigned_at || item.work_date
                           )}
                         </span>
+                        <span className="tabular-nums">
+                          Last attempt:{' '}
+                          {lastAttemptedAt
+                            ? formatNairobiDateTime(lastAttemptedAt)
+                            : 'No attempts yet'}
+                        </span>
+                        {attemptCount !== null && attemptCount > 0 && (
+                          <span className="tabular-nums">
+                            {formatNumber(attemptCount)}{' '}
+                            {attemptCount === 1 ? 'attempt' : 'attempts'}
+                          </span>
+                        )}
                         {callbackAt && (
                           <span className="inline-flex items-center gap-1 text-[#B45309] font-medium tabular-nums">
                             <CalendarClock className="w-3.5 h-3.5 shrink-0" />
@@ -295,11 +289,13 @@ export function EmployeeDashboardPage({
                   </div>
 
                   <div className="flex items-center gap-2.5 shrink-0">
-                    {isAdminScoped && item.record?.amount !== undefined && item.record?.amount !== null && (
-                      <span className="font-mono text-[13.5px] font-semibold text-[#17243A] tabular-nums">
-                        {formatAmount(item.record.amount)}
-                      </span>
-                    )}
+                    {adminItem &&
+                      adminItem.record?.amount !== undefined &&
+                      adminItem.record?.amount !== null && (
+                        <span className="font-mono text-[13.5px] font-semibold text-[#17243A] tabular-nums">
+                          {formatAmount(adminItem.record.amount)}
+                        </span>
+                      )}
 
                     {!isAdminScoped && telHref && (
                       <a

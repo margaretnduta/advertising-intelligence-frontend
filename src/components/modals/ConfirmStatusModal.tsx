@@ -78,7 +78,9 @@ export function ConfirmStatusModal({
 
           <div className="rounded-xl bg-[#F4F7FF] border border-[#E5EAF2] p-3.5 text-[13px] space-y-1">
             <p className="font-medium text-[#17243A] truncate">{employee.name}</p>
-            <p className="text-[#718096] truncate">{employee.email}</p>
+            <p className="font-mono text-[12px] text-[#718096] truncate">
+              {employee.username || employee.email || `Employee #${employee.id}`}
+            </p>
           </div>
 
           {error && (
