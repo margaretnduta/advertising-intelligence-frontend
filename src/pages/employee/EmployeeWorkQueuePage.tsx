@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  CalendarClock,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
@@ -275,6 +274,9 @@ export function EmployeeWorkQueuePage({
       const removedId = confirmItem.assignment_id;
 
       setItems((prev) => prev.filter((item) => item.assignment_id !== removedId));
+      setInspectedItem((prev) =>
+        prev?.assignment_id === removedId ? null : prev
+      );
       setMeta((prev) => ({
         ...prev,
         total:
@@ -376,14 +378,15 @@ export function EmployeeWorkQueuePage({
     }
   };
 
-  const renderCallButton = (phone?: string | null) => {
+  const renderCallButton = (phone?: string | null, customerName?: string | null) => {
     const telHref = buildTelHref(phone);
     if (!telHref) {
       return (
         <span
           title="Phone number unavailable"
           aria-label="Phone number unavailable"
-          className="w-9 h-9 rounded-xl border border-[#E5EAF2] bg-[#F8FAFC] text-[#94A3B8] inline-flex items-center justify-center"
+          onClick={(e) => e.stopPropagation()}
+          className="w-9 h-9 rounded-xl border border-[#E5EAF2] bg-[#F8FAFC] text-[#94A3B8] inline-flex items-center justify-center shrink-0"
         >
           <PhoneOff className="w-4 h-4" />
         </span>
@@ -393,9 +396,10 @@ export function EmployeeWorkQueuePage({
     return (
       <a
         href={telHref}
-        aria-label="Call customer"
-        title="Call customer"
-        className="w-9 h-9 rounded-xl border border-[#3979EF]/30 bg-[#F4F7FF] text-[#3979EF] hover:bg-[#3979EF] hover:text-white inline-flex items-center justify-center transition-colors"
+        onClick={(e) => e.stopPropagation()}
+        aria-label={customerName ? `Call ${customerName}` : 'Call customer'}
+        title={customerName ? `Call ${customerName}` : 'Call customer'}
+        className="w-9 h-9 rounded-xl border border-[#3979EF]/30 bg-[#F4F7FF] text-[#3979EF] hover:bg-[#3979EF] hover:text-white inline-flex items-center justify-center transition-colors shrink-0"
       >
         <Phone className="w-4 h-4" />
       </a>
@@ -722,333 +726,34 @@ export function EmployeeWorkQueuePage({
           </>
         ) : (
           <>
-            {/* Employee Operational Table (Desktop & Tablet) */}
-            <div className="hidden md:block overflow-x-auto">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="border-b border-[#E5EAF2] bg-[#F4F7FF]/60 text-[12px] font-semibold text-[#718096]">
-                    <th className="py-3 px-5">Customer</th>
-                    <th className="py-3 px-3 text-center">Call</th>
-                    <th className="py-3 px-4">Call Status</th>
-                    <th className="py-3 px-4">Last Attempt</th>
-                    <th className="py-3 px-4">Callback</th>
-                    <th className="py-3 px-4">Notes &amp; Takeaways</th>
-                    <th className="py-3 px-5 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#E5EAF2] text-[13.5px]">
-                  {items.map((item) => {
-                    const key = String(item.assignment_id);
-                    const isExpanded = Boolean(expandedIds[key]);
-                    const callBadge = getNormalizedCallBadge(item);
-
-                    return (
-                      <React.Fragment key={key}>
-                        <tr className="hover:bg-[#F4F7FF]/40 transition-colors align-top">
-                          <td className="py-3.5 px-5 min-w-[170px]">
-                            <p className="font-semibold text-[#17243A]">
-                              {item.name || 'Unnamed Customer'}
-                            </p>
-                            {item.phone && buildTelHref(item.phone) && (
-                              <a
-                                href={buildTelHref(item.phone)!}
-                                className="block font-mono text-[12.5px] text-[#3979EF] hover:underline tabular-nums mt-0.5"
-                              >
-                                {item.phone}
-                              </a>
-                            )}
-                            <p className="text-[11.5px] text-[#718096] tabular-nums mt-0.5">
-                              Assigned{' '}
-                              {formatNairobiDateTime(
-                                item.assigned_at || item.work_date
-                              )}
-                            </p>
-                          </td>
-
-                          <td className="py-3.5 px-3 text-center">
-                            <div className="flex justify-center">
-                              {renderCallButton(item.phone)}
-                            </div>
-                          </td>
-
-                          <td className="py-3.5 px-4 whitespace-nowrap">
-                            <StatusBadge status={callBadge} />
-                            {item.attempt_count !== undefined &&
-                              item.attempt_count !== null &&
-                              item.attempt_count > 0 && (
-                                <span className="block text-[11.5px] text-[#718096] mt-1 tabular-nums">
-                                  {item.attempt_count}{' '}
-                                  {item.attempt_count === 1 ? 'attempt' : 'attempts'}
-                                </span>
-                              )}
-                          </td>
-
-                          <td className="py-3.5 px-4 text-[12.5px] whitespace-nowrap">
-                            {item.last_attempted_at ? (
-                              <span className="text-[#17243A] tabular-nums">
-                                {formatNairobiDateTime(item.last_attempted_at)}
-                              </span>
-                            ) : (
-                              <span className="text-[#718096]">No attempts yet</span>
-                            )}
-                          </td>
-
-                          <td className="py-3.5 px-4 text-[12.5px] whitespace-nowrap">
-                            {item.callback_at ? (
-                              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#FFFBEB] border border-[#E5A43B]/30 text-[#B45309] font-medium tabular-nums">
-                                <CalendarClock className="w-3.5 h-3.5 shrink-0" />
-                                <span>{formatNairobiDateTime(item.callback_at)}</span>
-                              </span>
-                            ) : (
-                              <span className="text-[#718096]">None scheduled</span>
-                            )}
-                          </td>
-
-                          <td className="py-3.5 px-4 max-w-[260px]">
-                            {item.call_notes ? (
-                              <p className="text-[13px] text-[#17243A] line-clamp-2 leading-relaxed">
-                                {item.call_notes}
-                              </p>
-                            ) : (
-                              <span className="text-[12.5px] text-[#718096] italic">
-                                No notes recorded yet
-                              </span>
-                            )}
-                          </td>
-
-                          <td className="py-3.5 px-5">
-                            <div className="flex items-center justify-end gap-2">
-                              <button
-                                type="button"
-                                onClick={() => toggleExpand(key)}
-                                aria-expanded={isExpanded}
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-[#E5EAF2] bg-white text-[12px] font-medium text-[#526075] hover:text-[#17243A] hover:bg-[#F4F7FF] transition-colors cursor-pointer"
-                              >
-                                <span>Summary</span>
-                                {isExpanded ? (
-                                  <ChevronUp className="w-3.5 h-3.5" />
-                                ) : (
-                                  <ChevronDown className="w-3.5 h-3.5" />
-                                )}
-                              </button>
-
-                              <button
-                                type="button"
-                                onClick={() => setInspectedItem(item)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-[#E5EAF2] bg-white text-[12px] font-medium text-[#17243A] hover:bg-[#F4F7FF] transition-colors cursor-pointer"
-                              >
-                                <Eye className="w-3.5 h-3.5 text-[#718096]" />
-                                <span>Details</span>
-                              </button>
-
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setCallError(null);
-                                  setCallAttemptItem(item);
-                                }}
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-[#3979EF]/30 bg-[#F4F7FF] text-[12px] font-semibold text-[#3979EF] hover:bg-[#3979EF] hover:text-white transition-colors whitespace-nowrap cursor-pointer"
-                              >
-                                <PhoneCall className="w-3.5 h-3.5" />
-                                <span>Log Call</span>
-                              </button>
-
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setMarkingError(null);
-                                  setConfirmItem(item);
-                                }}
-                                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#3979EF] text-white text-[12px] font-semibold tracking-wide hover:bg-[#2C67D6] transition-colors whitespace-nowrap cursor-pointer min-h-[36px]"
-                              >
-                                <CheckCircle2 className="w-3.5 h-3.5" />
-                                <span>MARK AS MARKETED</span>
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-
-                        {isExpanded && (
-                          <tr className="bg-[#F4F7FF]/50">
-                            <td colSpan={7} className="px-6 py-4">
-                              <div className="grid grid-cols-1 sm:grid-cols-4 gap-4 text-[12.5px]">
-                                <div>
-                                  <span className="block text-[#718096]">
-                                    Assignment ID
-                                  </span>
-                                  <span className="font-mono text-[#17243A] tabular-nums">
-                                    #{item.assignment_id}
-                                  </span>
-                                </div>
-                                <div>
-                                  <span className="block text-[#718096]">
-                                    Call Attempts
-                                  </span>
-                                  <span className="font-mono text-[#17243A] tabular-nums">
-                                    {formatNumber(item.attempt_count ?? 0)}
-                                  </span>
-                                </div>
-                                <div>
-                                  <span className="block text-[#718096]">
-                                    Last Call Attempt
-                                  </span>
-                                  <span className="text-[#17243A] tabular-nums">
-                                    {item.last_attempted_at
-                                      ? formatNairobiDateTime(item.last_attempted_at)
-                                      : 'No attempts yet'}
-                                  </span>
-                                </div>
-                                <div>
-                                  <span className="block text-[#718096]">
-                                    Callback Scheduled
-                                  </span>
-                                  <span className="text-[#17243A] tabular-nums">
-                                    {item.callback_at
-                                      ? formatNairobiDateTime(item.callback_at)
-                                      : 'None scheduled'}
-                                  </span>
-                                </div>
-                                <div className="sm:col-span-4 pt-2 border-t border-[#E5EAF2]">
-                                  <span className="block text-[#718096] mb-1">
-                                    Operational Notes &amp; Key Takeaways
-                                  </span>
-                                  <p className="text-[#17243A] leading-relaxed whitespace-pre-wrap">
-                                    {item.call_notes || 'No notes recorded yet.'}
-                                  </p>
-                                </div>
-                              </div>
-                            </td>
-                          </tr>
-                        )}
-                      </React.Fragment>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-
-            {/* Employee Operational Cards (Mobile) */}
-            <div className="md:hidden divide-y divide-[#E5EAF2]">
+            <div className="divide-y divide-[#E5EAF2]">
               {items.map((item) => {
                 const key = String(item.assignment_id);
-                const isExpanded = Boolean(expandedIds[key]);
                 const callBadge = getNormalizedCallBadge(item);
+                const customerName = item.name || 'Unnamed Customer';
 
                 return (
-                  <div key={key} className="p-4 space-y-3">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <p className="text-[15px] font-semibold text-[#17243A] truncate">
-                          {item.name || 'Unnamed Customer'}
-                        </p>
-                        {item.phone && buildTelHref(item.phone) && (
-                          <a
-                            href={buildTelHref(item.phone)!}
-                            className="block font-mono text-[12.5px] text-[#3979EF] hover:underline tabular-nums mt-0.5"
-                          >
-                            {item.phone}
-                          </a>
-                        )}
-                        <p className="text-[12px] text-[#718096] tabular-nums mt-0.5">
-                          Assigned{' '}
-                          {formatNairobiDateTime(item.assigned_at || item.work_date)}
-                        </p>
-                      </div>
-                      {renderCallButton(item.phone)}
-                    </div>
+                  <div
+                    key={key}
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => setInspectedItem(item)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setInspectedItem(item);
+                      }
+                    }}
+                    aria-label={`Open record for ${customerName}`}
+                    className="px-4 py-4 sm:px-6 flex items-center justify-between gap-3 sm:gap-4 hover:bg-[#F4F7FF]/55 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#3979EF] transition-colors cursor-pointer"
+                  >
+                    <span className="text-[14.5px] font-semibold text-[#17243A] truncate min-w-0 flex-1">
+                      {customerName}
+                    </span>
 
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex items-center gap-3 shrink-0">
+                      {renderCallButton(item.phone, customerName)}
                       <StatusBadge status={callBadge} />
-                      {item.callback_at && (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-[#FFFBEB] border border-[#E5A43B]/30 text-[12px] font-medium text-[#B45309] tabular-nums">
-                          <CalendarClock className="w-3.5 h-3.5 shrink-0" />
-                          <span>{formatNairobiDateTime(item.callback_at)}</span>
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="text-[12.5px] space-y-1">
-                      <p className="text-[#718096] tabular-nums">
-                        Last attempt:{' '}
-                        <span className="text-[#17243A]">
-                          {item.last_attempted_at
-                            ? formatNairobiDateTime(item.last_attempted_at)
-                            : 'No attempts yet'}
-                        </span>
-                      </p>
-                      <p className="text-[#17243A] leading-relaxed">
-                        {item.call_notes || (
-                          <span className="text-[#718096] italic">
-                            No notes recorded yet
-                          </span>
-                        )}
-                      </p>
-                    </div>
-
-                    {isExpanded && (
-                      <div className="rounded-xl bg-[#F4F7FF] border border-[#E5EAF2] p-3 grid grid-cols-2 gap-2.5 text-[12px]">
-                        <div>
-                          <span className="block text-[#718096]">Assignment ID</span>
-                          <span className="font-mono text-[#17243A]">
-                            #{item.assignment_id}
-                          </span>
-                        </div>
-                        <div>
-                          <span className="block text-[#718096]">Attempts</span>
-                          <span className="font-mono text-[#17243A]">
-                            {formatNumber(item.attempt_count ?? 0)}
-                          </span>
-                        </div>
-                      </div>
-                    )}
-
-                    <div className="flex flex-wrap items-center gap-2 pt-1">
-                      <button
-                        type="button"
-                        onClick={() => toggleExpand(key)}
-                        aria-expanded={isExpanded}
-                        className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-[#E5EAF2] bg-white text-[12px] font-medium text-[#526075]"
-                      >
-                        <span>Summary</span>
-                        {isExpanded ? (
-                          <ChevronUp className="w-3.5 h-3.5" />
-                        ) : (
-                          <ChevronDown className="w-3.5 h-3.5" />
-                        )}
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => setInspectedItem(item)}
-                        className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-[#E5EAF2] bg-white text-[12px] font-medium text-[#17243A]"
-                      >
-                        <Eye className="w-3.5 h-3.5 text-[#718096]" />
-                        <span>Details</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setCallError(null);
-                          setCallAttemptItem(item);
-                        }}
-                        className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-[#3979EF]/30 bg-[#F4F7FF] text-[12px] font-semibold text-[#3979EF]"
-                      >
-                        <PhoneCall className="w-3.5 h-3.5" />
-                        <span>Log Call</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setMarkingError(null);
-                          setConfirmItem(item);
-                        }}
-                        className="flex-1 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#3979EF] text-white text-[12px] font-semibold"
-                      >
-                        <CheckCircle2 className="w-4 h-4" />
-                        <span>MARK AS MARKETED</span>
-                      </button>
                     </div>
                   </div>
                 );
@@ -1085,6 +790,14 @@ export function EmployeeWorkQueuePage({
             ? () => {
                 setCallError(null);
                 setCallAttemptItem(inspectedItem);
+              }
+            : undefined
+        }
+        onMarkMarketed={
+          inspectedItem
+            ? () => {
+                setMarkingError(null);
+                setConfirmItem(inspectedItem);
               }
             : undefined
         }

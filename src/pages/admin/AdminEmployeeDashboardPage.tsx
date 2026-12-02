@@ -5,6 +5,7 @@ import { getEmployeeById, getEmployees } from '../../api/employees.api';
 import { AppShell } from '../../components/layout/AppShell';
 import type { Employee } from '../../types';
 import { EmployeeAccountPage } from '../employee/EmployeeAccountPage';
+import { EmployeeCallArchivePage } from '../employee/EmployeeCallArchivePage';
 import { EmployeeDashboardPage } from '../employee/EmployeeDashboardPage';
 import { EmployeeWorkQueuePage } from '../employee/EmployeeWorkQueuePage';
 
@@ -93,6 +94,18 @@ export function AdminEmployeeWorkQueuePage() {
 
   return (
     <EmployeeWorkQueuePage
+      employeeId={employeeId}
+      employeeName={employee?.name}
+    />
+  );
+}
+
+export function AdminEmployeeCallArchivePage() {
+  const { employee, employeeId } =
+    useOutletContext<AdminEmployeeOutletContext>();
+
+  return (
+    <EmployeeCallArchivePage
       employeeId={employeeId}
       employeeName={employee?.name}
     />

@@ -70,11 +70,17 @@ export function RecordCallAttemptModal({
     }
 
     const existingOutcome = (item.call_outcome || item.call_status || '').toLowerCase().trim();
-    const matched = CALL_OUTCOME_OPTIONS.some((opt) => opt.value === existingOutcome);
-    setOutcome(matched ? existingOutcome : 'reached');
+    const isCallbackAlias =
+      existingOutcome === 'callback' ||
+      existingOutcome === 'callback_requested' ||
+      existingOutcome === 'callback_required' ||
+      existingOutcome === 'callback_scheduled';
+    const normalizedOutcome = isCallbackAlias ? 'callback' : existingOutcome;
+    const matched = CALL_OUTCOME_OPTIONS.some((opt) => opt.value === normalizedOutcome);
+    setOutcome(matched ? normalizedOutcome : 'reached');
     setNotes('');
     setCallbackLocal(
-      existingOutcome === 'callback' && item.callback_at
+      isCallbackAlias && item.callback_at
         ? toNairobiDateTimeLocalValue(item.callback_at)
         : ''
     );

@@ -5,6 +5,7 @@ import {
   Database,
   FileSearch,
   GitBranch,
+  History,
   LayoutDashboard,
   ListTodo,
   Settings,
@@ -109,6 +110,13 @@ export const EMPLOYEE_NAV_ITEMS: NavItem[] = [
     icon: ListTodo,
     section: 'main',
     breadcrumb: 'Workspace / My Work Queue',
+  },
+  {
+    label: 'My Call Archive',
+    path: '/employee/call-archive',
+    icon: History,
+    section: 'main',
+    breadcrumb: 'Workspace / My Call Archive',
   },
   {
     label: 'My Account',

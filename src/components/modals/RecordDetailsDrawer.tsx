@@ -1,5 +1,5 @@
 import React from 'react';
-import { Phone, X } from 'lucide-react';
+import { CheckCircle2, Phone, X } from 'lucide-react';
 import type { IntelligenceRecord } from '../../types';
 import {
   buildTelHref,
@@ -16,6 +16,7 @@ interface RecordDetailsDrawerProps {
   extraRows?: Array<{ label: string; value: React.ReactNode }>;
   showSensitiveFields?: boolean;
   onRecordCallAttempt?: () => void;
+  onMarkMarketed?: () => void;
   onClose: () => void;
 }
 
@@ -26,6 +27,7 @@ export function RecordDetailsDrawer({
   extraRows,
   showSensitiveFields = true,
   onRecordCallAttempt,
+  onMarkMarketed,
   onClose,
 }: RecordDetailsDrawerProps) {
   if (!record) return null;
@@ -306,16 +308,6 @@ export function RecordDetailsDrawer({
                 <h3 className="font-display text-[14px] font-semibold text-[#17243A]">
                   Call History
                 </h3>
-                {onRecordCallAttempt && (
-                  <button
-                    type="button"
-                    onClick={onRecordCallAttempt}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#3979EF]/30 bg-[#F4F7FF] text-[12px] font-semibold text-[#3979EF] hover:bg-[#3979EF] hover:text-white transition-colors cursor-pointer"
-                  >
-                    <Phone className="w-3.5 h-3.5" />
-                    <span>Record Call Attempt</span>
-                  </button>
-                )}
               </div>
               {callAttempts.length === 0 ? (
                 <p className="text-[13px] text-[#718096] rounded-xl bg-[#F4F7FF] border border-[#E5EAF2] px-4 py-3">
@@ -349,6 +341,31 @@ export function RecordDetailsDrawer({
             </div>
           )}
         </div>
+
+        {(onRecordCallAttempt || onMarkMarketed) && (
+          <div className="px-6 py-4 border-t border-[#E5EAF2] bg-[#F8FAFC] flex flex-col sm:flex-row items-stretch sm:items-center justify-end gap-2.5 shrink-0">
+            {onRecordCallAttempt && (
+              <button
+                type="button"
+                onClick={onRecordCallAttempt}
+                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-[#3979EF]/30 bg-white text-[13px] font-semibold text-[#3979EF] hover:bg-[#3979EF] hover:text-white transition-colors cursor-pointer"
+              >
+                <Phone className="w-4 h-4" />
+                <span>Record Call Attempt</span>
+              </button>
+            )}
+            {onMarkMarketed && (
+              <button
+                type="button"
+                onClick={onMarkMarketed}
+                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#3979EF] text-white text-[13px] font-semibold hover:bg-[#2C67D6] transition-colors cursor-pointer"
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                <span>Mark as Marketed</span>
+              </button>
+            )}
+          </div>
+        )}
       </aside>
     </div>
   );

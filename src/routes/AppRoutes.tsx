@@ -6,6 +6,7 @@ import { LoginPage } from '../pages/LoginPage';
 import { AdminAccountPage } from '../pages/admin/AdminAccountPage';
 import {
   AdminEmployeeAccountPage,
+  AdminEmployeeCallArchivePage,
   AdminEmployeeDashboardPage,
   AdminEmployeeWorkQueuePage,
   AdminEmployeeWorkspaceShell,
@@ -21,6 +22,7 @@ import { MarketedArchivePage } from '../pages/admin/MarketedArchivePage';
 import { MarketingActivityPage } from '../pages/admin/MarketingActivityPage';
 import { OverviewPage } from '../pages/admin/OverviewPage';
 import { EmployeeAccountPage } from '../pages/employee/EmployeeAccountPage';
+import { EmployeeCallArchivePage } from '../pages/employee/EmployeeCallArchivePage';
 import { EmployeeDashboardPage } from '../pages/employee/EmployeeDashboardPage';
 import { EmployeeWorkQueuePage } from '../pages/employee/EmployeeWorkQueuePage';
 import { ProtectedRoute } from './ProtectedRoute';
@@ -55,6 +57,10 @@ export function AppRoutes() {
           <Route
             path="/admin/employees/:id/work-queue"
             element={<AdminEmployeeWorkQueuePage />}
+          />
+          <Route
+            path="/admin/employees/:id/call-archive"
+            element={<AdminEmployeeCallArchivePage />}
           />
           <Route
             path="/admin/employees/:id/account"
@@ -107,6 +113,10 @@ export function AppRoutes() {
           <Route
             path="/employee/work-queue"
             element={<EmployeeWorkQueuePage />}
+          />
+          <Route
+            path="/employee/call-archive"
+            element={<EmployeeCallArchivePage />}
           />
           <Route path="/employee/account" element={<EmployeeAccountPage />} />
           <Route
