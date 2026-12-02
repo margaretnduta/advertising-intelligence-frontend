@@ -1,13 +1,14 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Archive, Eye, Lock, Search, X } from 'lucide-react';
 import { getMarketedArchive } from '../../api/archive.api';
-import { getEmployees } from '../../api/employees.api';
+import { getAllEmployees } from '../../api/employees.api';
 import { RecordDetailsDrawer } from '../../components/modals/RecordDetailsDrawer';
 import { EmptyState, ErrorState, TableSkeleton } from '../../components/shared/StatePanels';
 import { StatusBadge } from '../../components/shared/StatusBadge';
 import { Pagination } from '../../components/tables/Pagination';
 import { useDebounce } from '../../hooks/useDebounce';
 import type { Employee, MarketedArchiveRecord, PaginationMeta } from '../../types';
+import { useSyncRefresh } from '../../utils/dataSync';
 import {
   formatAmount,
   formatNairobiDate,
@@ -72,13 +73,25 @@ export function MarketedArchivePage() {
   const [error, setError] = useState<unknown>(null);
   const [selectedArchive, setSelectedArchive] = useState<MarketedArchiveRecord | null>(null);
 
-  useEffect(() => {
-    getEmployees({ per_page: 100 })
-      .then((res) => setEmployees(res.data))
-      .catch(() => undefined);
+  const requestSeqRef = useRef(0);
+
+  const loadEmployeeOptions = useCallback(async () => {
+    try {
+      const list = await getAllEmployees();
+      setEmployees(list);
+    } catch (err) {
+      console.warn('Unable to refresh employee filter options.', err);
+    }
   }, []);
 
+  useEffect(() => {
+    loadEmployeeOptions();
+  }, [loadEmployeeOptions]);
+
+  useSyncRefresh(['employees'], loadEmployeeOptions, { refreshOnFocus: false });
+
   const loadArchive = useCallback(async () => {
+    const requestId = ++requestSeqRef.current;
     setLoading(true);
     setError(null);
     try {
@@ -90,18 +103,27 @@ export function MarketedArchivePage() {
         page,
         per_page: 20,
       });
+      if (requestId !== requestSeqRef.current) return;
       setRecords(result.data);
       setMeta(result.meta);
     } catch (err) {
+      if (requestId !== requestSeqRef.current) return;
       setError(err);
     } finally {
-      setLoading(false);
+      if (requestId === requestSeqRef.current) {
+        setLoading(false);
+      }
     }
   }, [debouncedSearch, employeeId, startDate, endDate, page]);
 
   useEffect(() => {
     loadArchive();
   }, [loadArchive]);
+
+  useSyncRefresh(
+    ['marketed_archive', 'marketing_activity', 'employees'],
+    loadArchive
+  );
 
   useEffect(() => {
     setPage(1);

@@ -4,7 +4,6 @@ import {
   ClipboardCheck,
   Database,
   FileSearch,
-  GitBranch,
   History,
   LayoutDashboard,
   ListTodo,
@@ -59,13 +58,6 @@ export const ADMIN_NAV_ITEMS: NavItem[] = [
     icon: UploadCloud,
     section: 'main',
     breadcrumb: 'Pipelines / Import & Distribution',
-  },
-  {
-    label: 'Ingestion Runs',
-    path: '/admin/ingestion-runs',
-    icon: GitBranch,
-    section: 'main',
-    breadcrumb: 'Pipelines / Ingestion Runs',
   },
   {
     label: 'Marketing Activity',

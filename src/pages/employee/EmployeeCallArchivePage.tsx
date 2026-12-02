@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CalendarClock,
   Eye,
@@ -37,6 +37,7 @@ import type {
   IntelligenceRecord,
   RecordCallAttemptPayload,
 } from '../../types';
+import { emitDataChange, useSyncRefresh } from '../../utils/dataSync';
 import {
   buildTelHref,
   formatNairobiDateTime,
@@ -128,7 +129,10 @@ export function EmployeeCallArchivePage({
   const [markingSubmitting, setMarkingSubmitting] = useState(false);
   const [markingError, setMarkingError] = useState<string | null>(null);
 
+  const requestSeqRef = useRef(0);
+
   const loadArchiveSource = useCallback(async () => {
+    const requestId = ++requestSeqRef.current;
     setLoading(true);
     setError(null);
 
@@ -138,6 +142,7 @@ export function EmployeeCallArchivePage({
           ? await getAdminEmployeeCallArchive(employeeId)
           : await getEmployeeCallArchive();
 
+      if (requestId !== requestSeqRef.current) return null;
       setItems(result.items);
       setInspectedItem((prev) =>
         prev
@@ -146,16 +151,24 @@ export function EmployeeCallArchivePage({
       );
       return result.items;
     } catch (err) {
+      if (requestId !== requestSeqRef.current) return null;
       setError(err);
       return null;
     } finally {
-      setLoading(false);
+      if (requestId === requestSeqRef.current) {
+        setLoading(false);
+      }
     }
   }, [isAdminScoped, employeeId]);
 
   useEffect(() => {
     loadArchiveSource();
   }, [loadArchiveSource]);
+
+  const syncSourceId = useSyncRefresh(
+    ['employee_archive', 'employee_queue', 'distribution'],
+    loadArchiveSource
+  );
 
   const filteredItems = useMemo(() => {
     return filterCallArchiveItems(items, {
@@ -234,6 +247,7 @@ export function EmployeeCallArchivePage({
       });
 
       setCallAttemptItem(null);
+      emitDataChange('call_attempt_recorded', syncSourceId);
       onQueueUpdated?.();
     } catch (err) {
       setCallError(err);
@@ -271,6 +285,7 @@ export function EmployeeCallArchivePage({
 
       setConfirmItem(null);
       await loadArchiveSource();
+      emitDataChange('record_marketed', syncSourceId);
       onQueueUpdated?.();
     } catch (err) {
       setMarkingError(

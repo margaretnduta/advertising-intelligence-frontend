@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Activity,
@@ -6,17 +6,27 @@ import {
   CheckCircle2,
   ClipboardCheck,
   Database,
-  GitBranch,
   Inbox,
+  UploadCloud,
   Users,
 } from 'lucide-react';
-import { getEmployees } from '../../api/employees.api';
-import { getAdminOverview, type OverviewQueryParams } from '../../api/records.api';
+import { getAggregatedAssignmentsOverview } from '../../api/assignments.api';
+import { getAllEmployees } from '../../api/employees.api';
+import {
+  getAdminOverview,
+  getIntelligenceRecords,
+  type OverviewQueryParams,
+} from '../../api/records.api';
 import { StatCard } from '../../components/cards/StatCard';
 import { MarketingActivityChart } from '../../components/charts/MarketingActivityChart';
 import { EmptyState, ErrorState } from '../../components/shared/StatePanels';
 import { StatusBadge } from '../../components/shared/StatusBadge';
 import type { AdminOverviewData } from '../../types';
+import {
+  computeQueueCapacityMetrics,
+  type QueueCapacityMetrics,
+} from '../../utils/businessMetrics';
+import { useSyncRefresh } from '../../utils/dataSync';
 import {
   formatAmount,
   formatNairobiDateTime,
@@ -32,10 +42,17 @@ export function OverviewPage() {
 
   const [data, setData] = useState<AdminOverviewData | null>(null);
   const [activeEmployeesCount, setActiveEmployeesCount] = useState<number | null>(null);
+  const [unassignedCount, setUnassignedCount] = useState<number | null>(null);
+  const [capacityMetrics, setCapacityMetrics] = useState<QueueCapacityMetrics | null>(
+    null
+  );
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
 
+  const requestSeqRef = useRef(0);
+
   const loadOverview = useCallback(async () => {
+    const requestId = ++requestSeqRef.current;
     setLoading(true);
     setError(null);
 
@@ -46,18 +63,32 @@ export function OverviewPage() {
     }
 
     try {
-      const [overviewResult, employeesResult] = await Promise.allSettled([
-        getAdminOverview(params),
-        getEmployees({ status: 'active', per_page: 100 }),
-      ]);
+      const [overviewResult, employeesResult, unassignedResult, aggregatedResult] =
+        await Promise.allSettled([
+          getAdminOverview(params),
+          getAllEmployees({ status: 'active' }),
+          getIntelligenceRecords({ assignment_status: 'unassigned', per_page: 1 }),
+          getAggregatedAssignmentsOverview(),
+        ]);
+
+      if (requestId !== requestSeqRef.current) return;
 
       if (employeesResult.status === 'fulfilled') {
-        const activeCount = employeesResult.value.data.filter(
-          (emp) => emp.is_active || emp.status === 'active'
-        ).length;
-        setActiveEmployeesCount(
-          employeesResult.value.meta.total || activeCount
-        );
+        setActiveEmployeesCount(employeesResult.value.length);
+      } else {
+        setActiveEmployeesCount(null);
+      }
+
+      if (unassignedResult.status === 'fulfilled') {
+        setUnassignedCount(unassignedResult.value.meta.total);
+      } else {
+        setUnassignedCount(null);
+      }
+
+      if (aggregatedResult.status === 'fulfilled') {
+        setCapacityMetrics(computeQueueCapacityMetrics(aggregatedResult.value));
+      } else {
+        setCapacityMetrics(null);
       }
 
       if (overviewResult.status === 'fulfilled') {
@@ -67,7 +98,9 @@ export function OverviewPage() {
         setError(overviewResult.reason);
       }
     } finally {
-      setLoading(false);
+      if (requestId === requestSeqRef.current) {
+        setLoading(false);
+      }
     }
   }, [period, startDate, endDate]);
 
@@ -78,19 +111,21 @@ export function OverviewPage() {
     loadOverview();
   }, [loadOverview, period, startDate, endDate]);
 
-  useEffect(() => {
-    const handleDistributionCompleted = () => {
+  useSyncRefresh(
+    [
+      'overview',
+      'records',
+      'employees',
+      'assignments',
+      'distribution',
+      'marketing_activity',
+      'marketed_archive',
+    ],
+    () => {
       if (period === 'custom' && (!startDate || !endDate)) return;
-      loadOverview();
-    };
-    window.addEventListener('sports369:distribution-completed', handleDistributionCompleted);
-    return () => {
-      window.removeEventListener(
-        'sports369:distribution-completed',
-        handleDistributionCompleted
-      );
-    };
-  }, [loadOverview, period, startDate, endDate]);
+      return loadOverview();
+    }
+  );
 
   const metrics = data?.metrics;
   const maxWorkload = Math.max(
@@ -115,7 +150,12 @@ export function OverviewPage() {
           }
           icon={Database}
           comparison={metrics?.comparisons?.total_records_delta}
-          comparisonLabel={metrics?.comparisons?.total_records_delta !== undefined && metrics?.comparisons?.total_records_delta !== null ? 'vs previous period' : undefined}
+          comparisonLabel={
+            metrics?.comparisons?.total_records_delta !== undefined &&
+            metrics?.comparisons?.total_records_delta !== null
+              ? 'vs previous period'
+              : undefined
+          }
         />
         <StatCard
           title="Pending Assignments"
@@ -126,7 +166,12 @@ export function OverviewPage() {
           }
           icon={ClipboardCheck}
           comparison={metrics?.comparisons?.pending_delta}
-          comparisonLabel={metrics?.comparisons?.pending_delta !== undefined && metrics?.comparisons?.pending_delta !== null ? 'vs previous period' : undefined}
+          comparisonLabel={
+            metrics?.comparisons?.pending_delta !== undefined &&
+            metrics?.comparisons?.pending_delta !== null
+              ? 'vs previous period'
+              : undefined
+          }
         />
         <StatCard
           title="Marketed Records"
@@ -137,7 +182,12 @@ export function OverviewPage() {
           }
           icon={CheckCircle2}
           comparison={metrics?.comparisons?.marketed_delta}
-          comparisonLabel={metrics?.comparisons?.marketed_delta !== undefined && metrics?.comparisons?.marketed_delta !== null ? 'vs previous period' : undefined}
+          comparisonLabel={
+            metrics?.comparisons?.marketed_delta !== undefined &&
+            metrics?.comparisons?.marketed_delta !== null
+              ? 'vs previous period'
+              : undefined
+          }
         />
         <StatCard
           title="Active Employees"
@@ -280,9 +330,12 @@ export function OverviewPage() {
                   return (
                     <li key={emp.employee_id} className="py-3 first:pt-1 last:pb-1">
                       <div className="flex items-center justify-between gap-2 mb-1.5">
-                        <span className="text-[13.5px] font-medium text-[#17243A] truncate">
+                        <Link
+                          to={`/admin/employees/${emp.employee_id}/work-queue`}
+                          className="text-[13.5px] font-medium text-[#17243A] hover:text-[#3979EF] transition-colors truncate"
+                        >
                           {emp.employee_name}
-                        </span>
+                        </Link>
                         <div className="flex items-center gap-2 shrink-0">
                           <span className="font-mono text-[12.5px] font-semibold text-[#17243A] tabular-nums">
                             {formatNumber(emp.pending_count)}
@@ -307,57 +360,69 @@ export function OverviewPage() {
 
       {/* Lower 3 Operational Panels */}
       <section className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-        {/* 1. Recent Ingestion Activity */}
+        {/* 1. Queue & Distribution Readiness */}
         <div className="bg-white rounded-2xl border border-[#E5EAF2] p-5 shadow-[0_2px_10px_rgba(23,36,58,0.03)] flex flex-col">
           <div className="flex items-center justify-between gap-2 mb-4">
             <div className="flex items-center gap-2">
-              <GitBranch className="w-4 h-4 text-[#3979EF]" />
+              <UploadCloud className="w-4 h-4 text-[#3979EF]" />
               <h2 className="font-display text-[15.5px] font-semibold text-[#17243A]">
-                Recent Ingestion Activity
+                Distribution Readiness
               </h2>
             </div>
             <Link
-              to="/admin/ingestion-runs"
-              className="text-[12.5px] font-medium text-[#3979EF] hover:text-[#2C67D6]"
+              to="/admin/import-distribution"
+              className="text-[12.5px] font-medium text-[#3979EF] hover:text-[#2C67D6] whitespace-nowrap"
             >
-              View runs
+              Manage
             </Link>
           </div>
 
           {loading ? (
             <div className="space-y-3">
-              {Array.from({ length: 3 }).map((_, i) => (
-                <div key={i} className="h-11 rounded-xl bg-[#F4F7FF] animate-pulse" />
+              {Array.from({ length: 4 }).map((_, i) => (
+                <div key={i} className="h-10 rounded-xl bg-[#F4F7FF] animate-pulse" />
               ))}
             </div>
-          ) : overviewUnavailable ? (
+          ) : capacityMetrics === null && unassignedCount === null ? (
             <EmptyState
-              icon={<GitBranch className="w-5 h-5" />}
-              title="Ingestion summary unavailable"
-              description="Recent ingestion activity is temporarily unavailable."
-            />
-          ) : !data?.recent_ingestion_runs || data.recent_ingestion_runs.length === 0 ? (
-            <EmptyState
-              icon={<GitBranch className="w-5 h-5" />}
-              title="No ingestion runs yet"
-              description="Automated data import batches will be listed here once received."
+              icon={<UploadCloud className="w-5 h-5" />}
+              title="Queue readiness unavailable"
+              description="Live capacity and queue figures are temporarily unavailable."
             />
           ) : (
-            <div className="divide-y divide-[#E5EAF2]">
-              {data.recent_ingestion_runs.slice(0, 5).map((run) => (
-                <div key={run.id} className="py-2.5 flex items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="text-[13px] font-medium text-[#17243A] truncate">
-                      {run.source_system} <span className="font-mono text-[#718096]">#{run.run_id || run.id}</span>
-                    </p>
-                    <p className="text-[11.5px] text-[#718096] tabular-nums mt-0.5">
-                      {formatNairobiDateTime(run.started_at)} · {formatNumber(run.records_received)} received
-                    </p>
-                  </div>
-                  <StatusBadge status={run.status} />
-                </div>
-              ))}
-            </div>
+            <dl className="divide-y divide-[#E5EAF2] text-[13px] flex-1">
+              <div className="py-2.5 flex items-center justify-between gap-3">
+                <dt className="text-[#718096]">Eligible Unassigned</dt>
+                <dd className="font-mono font-semibold text-[#17243A] tabular-nums">
+                  {unassignedCount !== null ? formatNumber(unassignedCount) : '—'}
+                </dd>
+              </div>
+              <div className="py-2.5 flex items-center justify-between gap-3">
+                <dt className="text-[#718096]">Available Capacity</dt>
+                <dd className="font-mono font-semibold text-[#3979EF] tabular-nums">
+                  {capacityMetrics !== null
+                    ? `${formatNumber(capacityMetrics.availableCapacity)} slots`
+                    : '—'}
+                </dd>
+              </div>
+              <div className="py-2.5 flex items-center justify-between gap-3">
+                <dt className="text-[#718096]">Active Queue Utilization</dt>
+                <dd className="font-mono font-medium text-[#17243A] tabular-nums">
+                  {capacityMetrics !== null
+                    ? `${formatNumber(capacityMetrics.totalActiveQueueCount)} / ${formatNumber(capacityMetrics.totalCapacity)} slots`
+                    : '—'}
+                </dd>
+              </div>
+              <div className="py-2.5 flex items-center justify-between gap-3">
+                <dt className="text-[#718096]">Assigned Today (EAT)</dt>
+                <dd className="font-mono font-medium text-[#17243A] tabular-nums">
+                  {capacityMetrics?.assignedTodayCount !== null &&
+                  capacityMetrics?.assignedTodayCount !== undefined
+                    ? formatNumber(capacityMetrics.assignedTodayCount)
+                    : '—'}
+                </dd>
+              </div>
+            </dl>
           )}
         </div>
 
@@ -405,7 +470,10 @@ export function OverviewPage() {
                       {act.record_name || act.record_phone || `Record #${act.record_id}`}
                     </p>
                     <p className="text-[11.5px] text-[#718096] truncate mt-0.5">
-                      {act.employee_name} · <span className="tabular-nums">{formatNairobiDateTime(act.marketed_at)}</span>
+                      {act.employee_name} ·{' '}
+                      <span className="tabular-nums">
+                        {formatNairobiDateTime(act.marketed_at)}
+                      </span>
                     </p>
                   </div>
                   <StatusBadge status="marketed" />

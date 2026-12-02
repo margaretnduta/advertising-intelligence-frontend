@@ -38,7 +38,11 @@ function normalizeEmployee(raw: unknown): Employee {
     pending_assignments_count:
       obj.pending_assignments_count !== undefined && obj.pending_assignments_count !== null
         ? Number(obj.pending_assignments_count)
-        : undefined,
+        : obj.active_assignments_count !== undefined && obj.active_assignments_count !== null
+          ? Number(obj.active_assignments_count)
+          : obj.work_queue_count !== undefined && obj.work_queue_count !== null
+            ? Number(obj.work_queue_count)
+            : undefined,
     created_at: String(obj.created_at ?? ''),
     updated_at: typeof obj.updated_at === 'string' ? obj.updated_at : undefined,
   };
@@ -206,6 +210,47 @@ export async function getEmployees(
     data: paginated.data.map(normalizeEmployee),
     meta: paginated.meta,
   };
+}
+
+export async function getAllEmployees(
+  params: Omit<EmployeeQueryParams, 'page' | 'per_page'> = {}
+): Promise<Employee[]> {
+  const firstPage = await getEmployees({
+    ...params,
+    page: 1,
+    per_page: 100,
+  });
+
+  const all = [...firstPage.data];
+  const lastPage = Math.max(1, firstPage.meta.last_page || 1);
+
+  if (lastPage > 1) {
+    const remaining = await Promise.all(
+      Array.from({ length: lastPage - 1 }, (_, idx) =>
+        getEmployees({
+          ...params,
+          page: idx + 2,
+          per_page: 100,
+        })
+      )
+    );
+    remaining.forEach((res) => {
+      all.push(...res.data);
+    });
+  }
+
+  const seen = new Set<number>();
+  return all.filter((emp) => {
+    if (seen.has(emp.id)) return false;
+    seen.add(emp.id);
+    if (params.status === 'active') {
+      return emp.is_active ?? emp.status === 'active';
+    }
+    if (params.status === 'inactive') {
+      return !(emp.is_active ?? emp.status === 'active');
+    }
+    return true;
+  });
 }
 
 export async function createEmployee(

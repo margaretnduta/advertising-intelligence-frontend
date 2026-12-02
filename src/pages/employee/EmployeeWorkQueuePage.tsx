@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
   ChevronDown,
@@ -38,6 +38,7 @@ import type {
   PaginationMeta,
   RecordCallAttemptPayload,
 } from '../../types';
+import { emitDataChange, useSyncRefresh } from '../../utils/dataSync';
 import {
   buildTelHref,
   formatAmount,
@@ -152,7 +153,10 @@ export function EmployeeWorkQueuePage({
   const [markingSubmitting, setMarkingSubmitting] = useState(false);
   const [markingError, setMarkingError] = useState<string | null>(null);
 
+  const requestSeqRef = useRef(0);
+
   const loadQueue = useCallback(async () => {
+    const requestId = ++requestSeqRef.current;
     setLoading(true);
     setError(null);
     const query = isAdminScoped
@@ -178,6 +182,7 @@ export function EmployeeWorkQueuePage({
         isAdminScoped && employeeId !== undefined
           ? await getAdminEmployeeWorkQueue(employeeId, query)
           : await getEmployeeWorkQueue(query);
+      if (requestId !== requestSeqRef.current) return null;
       const nextItems = result.data;
       setItems(nextItems);
       setMeta(result.meta);
@@ -188,10 +193,13 @@ export function EmployeeWorkQueuePage({
       );
       return nextItems;
     } catch (err) {
+      if (requestId !== requestSeqRef.current) return null;
       setError(err);
       return null;
     } finally {
-      setLoading(false);
+      if (requestId === requestSeqRef.current) {
+        setLoading(false);
+      }
     }
   }, [
     isAdminScoped,
@@ -207,6 +215,11 @@ export function EmployeeWorkQueuePage({
   useEffect(() => {
     loadQueue();
   }, [loadQueue]);
+
+  const syncSourceId = useSyncRefresh(
+    ['employee_queue', 'distribution'],
+    loadQueue
+  );
 
   useEffect(() => {
     setPage(1);
@@ -296,6 +309,7 @@ export function EmployeeWorkQueuePage({
 
       setConfirmItem(null);
       await loadQueue();
+      emitDataChange('record_marketed', syncSourceId);
       onQueueUpdated?.();
     } catch (err) {
       setMarkingError(
@@ -372,6 +386,7 @@ export function EmployeeWorkQueuePage({
       });
 
       setCallAttemptItem(null);
+      emitDataChange('call_attempt_recorded', syncSourceId);
       onQueueUpdated?.();
     } catch (err) {
       setCallError(err);

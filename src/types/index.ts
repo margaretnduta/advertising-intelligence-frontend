@@ -81,7 +81,6 @@ export interface IntelligenceRecord {
     name: string;
     email?: string;
   } | null;
-  ingestion_run_id?: number | string | null;
   created_at?: string | null;
   call_status?: string | null;
   call_outcome?: string | null;
@@ -127,21 +126,6 @@ export interface AssignmentsOverview {
   unassigned_count: number;
 }
 
-export type IngestionStatus = 'received' | 'processing' | 'completed' | 'failed';
-
-export interface IngestionRun {
-  id: number | string;
-  run_id?: string;
-  source_system: string;
-  status: IngestionStatus | string;
-  started_at: string;
-  completed_at?: string | null;
-  records_received: number;
-  records_created: number;
-  records_updated: number;
-  records_skipped: number;
-  error_details?: string | null;
-}
 
 export interface MarketingActivityPoint {
   date: string;
@@ -275,7 +259,6 @@ export interface AdminOverviewData {
   };
   activity_series: MarketingActivityPoint[];
   employee_workloads: EmployeeWorkloadSummary[];
-  recent_ingestion_runs: IngestionRun[];
   marketing_activity_summary: MarketingActivityRecord[];
   unassigned_records: IntelligenceRecord[];
 }

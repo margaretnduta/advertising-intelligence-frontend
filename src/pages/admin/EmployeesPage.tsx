@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   CheckCircle2,
@@ -24,6 +24,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { useDebounce } from '../../hooks/useDebounce';
 import type { Employee, PaginationMeta } from '../../types';
+import { emitDataChange, useSyncRefresh } from '../../utils/dataSync';
 import { formatNairobiDate, formatNumber, getInitials } from '../../utils/formatters';
 
 export function EmployeesPage() {
@@ -54,7 +55,10 @@ export function EmployeesPage() {
   const [toggleError, setToggleError] = useState<string | null>(null);
   const [passwordTargetEmployee, setPasswordTargetEmployee] = useState<Employee | null>(null);
 
+  const requestSeqRef = useRef(0);
+
   const fetchEmployees = useCallback(async () => {
+    const requestId = ++requestSeqRef.current;
     setLoading(true);
     setError(null);
     try {
@@ -64,18 +68,27 @@ export function EmployeesPage() {
         page,
         per_page: 15,
       });
+      if (requestId !== requestSeqRef.current) return;
       setEmployees(result.data);
       setMeta(result.meta);
     } catch (err) {
+      if (requestId !== requestSeqRef.current) return;
       setError(err);
     } finally {
-      setLoading(false);
+      if (requestId === requestSeqRef.current) {
+        setLoading(false);
+      }
     }
   }, [debouncedSearch, statusFilter, page]);
 
   useEffect(() => {
     fetchEmployees();
   }, [fetchEmployees]);
+
+  const syncSourceId = useSyncRefresh(
+    ['employees', 'assignments', 'distribution', 'employee_queue'],
+    fetchEmployees
+  );
 
   useEffect(() => {
     setPage(1);
@@ -129,6 +142,8 @@ export function EmployeesPage() {
         description: `${pendingToggleEmployee.name} is now ${pendingNextActive ? 'active' : 'inactive'}.`,
       });
       setPendingToggleEmployee(null);
+      emitDataChange('employee_updated', syncSourceId);
+      void fetchEmployees();
     } catch (err) {
       setToggleError(
         toUserFriendlyErrorMessage(
@@ -381,6 +396,7 @@ export function EmployeesPage() {
             description: `Username "${created.username || created.name}" is ready. Securely share the initial credentials with the employee.`,
           });
           fetchEmployees();
+          emitDataChange('employee_updated', syncSourceId);
         }}
       />
 

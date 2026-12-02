@@ -1,11 +1,12 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { Activity, Search } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Activity, Search, X } from 'lucide-react';
 import { getMarketingActivity } from '../../api/activity.api';
-import { getEmployees } from '../../api/employees.api';
+import { getAllEmployees } from '../../api/employees.api';
 import { EmptyState, ErrorState, TableSkeleton } from '../../components/shared/StatePanels';
 import { Pagination } from '../../components/tables/Pagination';
 import { useDebounce } from '../../hooks/useDebounce';
 import type { Employee, MarketingActivityRecord, PaginationMeta } from '../../types';
+import { useSyncRefresh } from '../../utils/dataSync';
 import {
   formatAmount,
   formatNairobiDate,
@@ -36,13 +37,25 @@ export function MarketingActivityPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
 
-  useEffect(() => {
-    getEmployees({ per_page: 100 })
-      .then((res) => setEmployees(res.data))
-      .catch(() => undefined);
+  const requestSeqRef = useRef(0);
+
+  const loadEmployeeOptions = useCallback(async () => {
+    try {
+      const list = await getAllEmployees();
+      setEmployees(list);
+    } catch (err) {
+      console.warn('Unable to refresh employee filter options.', err);
+    }
   }, []);
 
+  useEffect(() => {
+    loadEmployeeOptions();
+  }, [loadEmployeeOptions]);
+
+  useSyncRefresh(['employees'], loadEmployeeOptions, { refreshOnFocus: false });
+
   const loadActivity = useCallback(async () => {
+    const requestId = ++requestSeqRef.current;
     setLoading(true);
     setError(null);
     try {
@@ -54,14 +67,18 @@ export function MarketingActivityPage() {
         page,
         per_page: 20,
       });
+      if (requestId !== requestSeqRef.current) return;
       setItems(result.data);
       setMeta(result.meta);
       setTotals(result.totals || null);
     } catch (err) {
+      if (requestId !== requestSeqRef.current) return;
       setTotals(null);
       setError(err);
     } finally {
-      setLoading(false);
+      if (requestId === requestSeqRef.current) {
+        setLoading(false);
+      }
     }
   }, [debouncedSearch, employeeId, startDate, endDate, page]);
 
@@ -69,9 +86,23 @@ export function MarketingActivityPage() {
     loadActivity();
   }, [loadActivity]);
 
+  useSyncRefresh(
+    ['marketing_activity', 'marketed_archive', 'employees', 'overview'],
+    loadActivity
+  );
+
   useEffect(() => {
     setPage(1);
   }, [debouncedSearch, employeeId, startDate, endDate]);
+
+  const hasFilters = Boolean(search || employeeId || startDate || endDate);
+
+  const clearFilters = () => {
+    setSearch('');
+    setEmployeeId('');
+    setStartDate('');
+    setEndDate('');
+  };
 
   return (
     <div className="space-y-5">
@@ -106,48 +137,61 @@ export function MarketingActivityPage() {
       </div>
 
       <div className="bg-white rounded-2xl border border-[#E5EAF2] shadow-[0_2px_10px_rgba(23,36,58,0.03)] overflow-hidden">
-        <div className="p-4 sm:p-5 border-b border-[#E5EAF2] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-          <div className="relative lg:col-span-2">
-            <Search className="w-4 h-4 text-[#718096] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+        <div className="p-4 sm:p-5 border-b border-[#E5EAF2] space-y-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+            <div className="relative lg:col-span-2">
+              <Search className="w-4 h-4 text-[#718096] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search record name, phone, reference..."
+                aria-label="Search marketing activity"
+                className="w-full h-10 pl-10 pr-3.5 rounded-xl border border-[#E5EAF2] bg-[#F4F7FF]/50 text-[13.5px] text-[#17243A] placeholder:text-[#718096] focus:outline-none focus:bg-white focus:border-[#3979EF]"
+              />
+            </div>
+
+            <select
+              value={employeeId}
+              onChange={(e) => setEmployeeId(e.target.value)}
+              aria-label="Filter by employee"
+              className="h-10 px-3 rounded-xl border border-[#E5EAF2] bg-white text-[13px] text-[#17243A] focus:outline-none focus:border-[#3979EF]"
+            >
+              <option value="">All Employees</option>
+              {employees.map((emp) => (
+                <option key={emp.id} value={emp.id}>
+                  {emp.name}
+                </option>
+              ))}
+            </select>
+
             <input
-              type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search record name, phone, reference..."
-              aria-label="Search marketing activity"
-              className="w-full h-10 pl-10 pr-3.5 rounded-xl border border-[#E5EAF2] bg-[#F4F7FF]/50 text-[13.5px] text-[#17243A] placeholder:text-[#718096] focus:outline-none focus:bg-white focus:border-[#3979EF]"
+              type="date"
+              value={startDate}
+              onChange={(e) => setStartDate(e.target.value)}
+              aria-label="Start date"
+              className="h-10 px-3 rounded-xl border border-[#E5EAF2] bg-white text-[13px] text-[#17243A] focus:outline-none focus:border-[#3979EF]"
+            />
+
+            <input
+              type="date"
+              value={endDate}
+              onChange={(e) => setEndDate(e.target.value)}
+              aria-label="End date"
+              className="h-10 px-3 rounded-xl border border-[#E5EAF2] bg-white text-[13px] text-[#17243A] focus:outline-none focus:border-[#3979EF]"
             />
           </div>
 
-          <select
-            value={employeeId}
-            onChange={(e) => setEmployeeId(e.target.value)}
-            aria-label="Filter by employee"
-            className="h-10 px-3 rounded-xl border border-[#E5EAF2] bg-white text-[13px] text-[#17243A] focus:outline-none focus:border-[#3979EF]"
-          >
-            <option value="">All Employees</option>
-            {employees.map((emp) => (
-              <option key={emp.id} value={emp.id}>
-                {emp.name}
-              </option>
-            ))}
-          </select>
-
-          <input
-            type="date"
-            value={startDate}
-            onChange={(e) => setStartDate(e.target.value)}
-            aria-label="Start date"
-            className="h-10 px-3 rounded-xl border border-[#E5EAF2] bg-white text-[13px] text-[#17243A] focus:outline-none focus:border-[#3979EF]"
-          />
-
-          <input
-            type="date"
-            value={endDate}
-            onChange={(e) => setEndDate(e.target.value)}
-            aria-label="End date"
-            className="h-10 px-3 rounded-xl border border-[#E5EAF2] bg-white text-[13px] text-[#17243A] focus:outline-none focus:border-[#3979EF]"
-          />
+          {hasFilters && (
+            <button
+              type="button"
+              onClick={clearFilters}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[12px] font-medium text-[#718096] hover:text-[#17243A] hover:bg-[#F4F7FF] transition-colors cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+              <span>Clear filters</span>
+            </button>
+          )}
         </div>
 
         {loading ? (
@@ -163,7 +207,22 @@ export function MarketingActivityPage() {
           <EmptyState
             icon={<Activity className="w-5 h-5" />}
             title="No marketing activity found"
-            description="Employee marketing confirmations will appear here with date and time stamps."
+            description={
+              hasFilters
+                ? 'No marketed records match your current search, employee, or date range filters.'
+                : 'Employee marketing confirmations will appear here with date and time stamps.'
+            }
+            action={
+              hasFilters ? (
+                <button
+                  type="button"
+                  onClick={clearFilters}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-[#E5EAF2] bg-white text-[13px] font-medium text-[#17243A] hover:bg-[#F4F7FF] transition-colors cursor-pointer"
+                >
+                  Clear filters
+                </button>
+              ) : undefined
+            }
           />
         ) : (
           <>

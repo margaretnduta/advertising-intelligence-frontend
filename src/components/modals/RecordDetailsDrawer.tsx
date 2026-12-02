@@ -124,18 +124,6 @@ export function RecordDetailsDrawer({
             </span>
           ),
         },
-        ...(record.ingestion_run_id
-          ? [
-              {
-                label: 'Ingestion Run',
-                value: (
-                  <span className="font-mono tabular-nums">
-                    {String(record.ingestion_run_id)}
-                  </span>
-                ),
-              },
-            ]
-          : []),
         ...(hasOperationalCallData
           ? [
               {

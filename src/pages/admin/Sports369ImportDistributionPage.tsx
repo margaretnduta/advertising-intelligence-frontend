@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   AlertCircle,
@@ -49,13 +49,12 @@ import type {
   Sports369ImportOverviewSummary,
   Sports369ImportSummary,
 } from '../../types';
+import { computeQueueCapacityMetrics } from '../../utils/businessMetrics';
+import { emitDataChange, useSyncRefresh } from '../../utils/dataSync';
 import {
   formatNairobiDateTime,
   formatNumber,
-  getNairobiDateKey,
 } from '../../utils/formatters';
-
-const MAX_ACTIVE_ASSIGNMENTS_PER_EMPLOYEE = 5;
 
 function getNumericField(
   result: Sports369DistributionRunResponse,
@@ -162,7 +161,11 @@ export function Sports369ImportDistributionPage() {
   const [actionSubmitting, setActionSubmitting] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
+  const readinessSeqRef = useRef(0);
+  const batchSeqRef = useRef(0);
+
   const loadOperationalReadiness = useCallback(async () => {
+    const requestId = ++readinessSeqRef.current;
     setReadinessLoading(true);
     try {
       const [unassignedRes, aggregatedRes, auditRes] = await Promise.allSettled([
@@ -170,6 +173,8 @@ export function Sports369ImportDistributionPage() {
         getAggregatedAssignmentsOverview(),
         getAuditLogs({ per_page: 25 }),
       ]);
+
+      if (requestId !== readinessSeqRef.current) return;
 
       let unassignedCount: number | null = null;
       if (unassignedRes.status === 'fulfilled') {
@@ -184,27 +189,15 @@ export function Sports369ImportDistributionPage() {
       let hasPartialQueueErrors = false;
 
       if (aggregatedRes.status === 'fulfilled') {
-        const agg = aggregatedRes.value;
-        activeEmployeesCount = agg.active_employees_count;
-        hasPartialQueueErrors = agg.partial_errors.length > 0;
+        const capacity = computeQueueCapacityMetrics(aggregatedRes.value);
+        activeEmployeesCount = capacity.activeEmployeesCount;
+        hasPartialQueueErrors = capacity.hasPartialQueueErrors;
 
-        const loadedWorkloads = agg.workloads.filter((w) => !w.queue_error);
-        if (loadedWorkloads.length > 0 || agg.active_employees_count === 0) {
-          totalActiveQueueCount = agg.total_active_queue_count;
-          totalCapacity = loadedWorkloads.length * MAX_ACTIVE_ASSIGNMENTS_PER_EMPLOYEE;
-          availableCapacity = loadedWorkloads.reduce((acc, w) => {
-            const activeCount = Math.max(0, w.active_queue_count ?? w.pending_count ?? 0);
-            return acc + Math.max(0, MAX_ACTIVE_ASSIGNMENTS_PER_EMPLOYEE - activeCount);
-          }, 0);
-
-          const todayKey = getNairobiDateKey(new Date());
-          if (todayKey) {
-            assignedTodayCount = agg.assignments.filter((item) => {
-              const workDateKey = getNairobiDateKey(item.work_date);
-              const assignedDateKey = getNairobiDateKey(item.assigned_at);
-              return workDateKey === todayKey || assignedDateKey === todayKey;
-            }).length;
-          }
+        if (capacity.loadedEmployeesCount > 0 || capacity.activeEmployeesCount === 0) {
+          totalActiveQueueCount = capacity.totalActiveQueueCount;
+          totalCapacity = capacity.totalCapacity;
+          availableCapacity = capacity.availableCapacity;
+          assignedTodayCount = capacity.assignedTodayCount;
         }
       }
 
@@ -232,11 +225,14 @@ export function Sports369ImportDistributionPage() {
         lastDistributionAt,
       });
     } finally {
-      setReadinessLoading(false);
+      if (requestId === readinessSeqRef.current) {
+        setReadinessLoading(false);
+      }
     }
   }, []);
 
   const loadBatchOverview = useCallback(async () => {
+    const requestId = ++batchSeqRef.current;
     setLoading(true);
     setError(null);
     try {
@@ -246,6 +242,7 @@ export function Sports369ImportDistributionPage() {
         page,
         per_page: 15,
       });
+      if (requestId !== batchSeqRef.current) return;
       setBatchIntegrationPending(result.integrationPending);
       setSummary(result.summary);
       setBatches(result.batches.data);
@@ -262,9 +259,12 @@ export function Sports369ImportDistributionPage() {
           : null
       );
     } catch (err) {
+      if (requestId !== batchSeqRef.current) return;
       setError(err);
     } finally {
-      setLoading(false);
+      if (requestId === batchSeqRef.current) {
+        setLoading(false);
+      }
     }
   }, [debouncedSearch, statusFilter, page]);
 
@@ -275,6 +275,11 @@ export function Sports369ImportDistributionPage() {
   useEffect(() => {
     loadBatchOverview();
   }, [loadBatchOverview]);
+
+  const syncSourceId = useSyncRefresh(
+    ['distribution', 'records', 'employees', 'assignments', 'audit_logs'],
+    () => Promise.all([loadOperationalReadiness(), loadBatchOverview()])
+  );
 
   useEffect(() => {
     setPage(1);
@@ -302,7 +307,7 @@ export function Sports369ImportDistributionPage() {
         setRefreshedOverview(aggregatedRes.value);
       }
 
-      window.dispatchEvent(new CustomEvent('sports369:distribution-completed'));
+      emitDataChange('distribution_completed', syncSourceId);
 
       const assignedCount = getNumericField(result, [
         'assigned_count',
@@ -371,6 +376,7 @@ export function Sports369ImportDistributionPage() {
         description: `${file.name} imported as batch ${response.batch.batch_id}.`,
       });
       await Promise.all([loadBatchOverview(), loadOperationalReadiness()]);
+      emitDataChange('csv_batch_updated', syncSourceId);
     } catch (err) {
       const message = toUserFriendlyErrorMessage(
         err,
@@ -472,7 +478,12 @@ export function Sports369ImportDistributionPage() {
             res.message ||
             `Distribution completed for batch ${dialogBatch.batch_id}.`,
         });
-        window.dispatchEvent(new CustomEvent('sports369:distribution-completed'));
+      }
+
+      if (dialogAction === 'distribute_now') {
+        emitDataChange('distribution_completed', syncSourceId);
+      } else {
+        emitDataChange('csv_batch_updated', syncSourceId);
       }
 
       setDialogAction(null);

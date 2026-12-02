@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -15,8 +15,8 @@ import {
 import { ApiError, toUserFriendlyErrorMessage } from '../../api/client';
 import {
   getAdminEmployeeWorkQueue,
+  getAllEmployees,
   getEmployeeById,
-  getEmployees,
   updateEmployeeStatus,
 } from '../../api/employees.api';
 import { ChangeEmployeePasswordModal } from '../../components/modals/ChangeEmployeePasswordModal';
@@ -26,6 +26,7 @@ import { StatusBadge } from '../../components/shared/StatusBadge';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import type { AdminEmployeeQueueItem, Employee } from '../../types';
+import { emitDataChange, useSyncRefresh } from '../../utils/dataSync';
 import {
   formatAmount,
   formatNairobiDate,
@@ -41,6 +42,7 @@ export function EmployeeDetailsPage() {
 
   const [employee, setEmployee] = useState<Employee | null>(null);
   const [assignments, setAssignments] = useState<AdminEmployeeQueueItem[]>([]);
+  const [assignmentsTotal, setAssignmentsTotal] = useState<number | null>(null);
   const [assignmentsError, setAssignmentsError] = useState<unknown>(null);
 
   const [loading, setLoading] = useState(true);
@@ -51,8 +53,11 @@ export function EmployeeDetailsPage() {
   const [toggleError, setToggleError] = useState<string | null>(null);
   const [passwordModalOpen, setPasswordModalOpen] = useState(false);
 
+  const requestSeqRef = useRef(0);
+
   const loadEmployeeDetails = useCallback(async () => {
     if (!id) return;
+    const requestId = ++requestSeqRef.current;
     setLoading(true);
     setError(null);
     setAssignmentsError(null);
@@ -63,9 +68,9 @@ export function EmployeeDetailsPage() {
         resolvedEmployee = await getEmployeeById(id);
       } catch (singleErr) {
         if (singleErr instanceof ApiError && singleErr.isIntegrationPending) {
-          const listRes = await getEmployees({ per_page: 100 });
+          const allEmployees = await getAllEmployees();
           resolvedEmployee =
-            listRes.data.find((item) => String(item.id) === String(id)) || null;
+            allEmployees.find((item) => String(item.id) === String(id)) || null;
           if (!resolvedEmployee) {
             throw new ApiError(`Employee #${id} was not found.`, { status: 404 });
           }
@@ -74,27 +79,40 @@ export function EmployeeDetailsPage() {
         }
       }
 
+      if (requestId !== requestSeqRef.current) return;
       setEmployee(resolvedEmployee);
 
       try {
         const workQueueRes = await getAdminEmployeeWorkQueue(id, {
           per_page: 20,
         });
+        if (requestId !== requestSeqRef.current) return;
         setAssignments(workQueueRes.data);
+        setAssignmentsTotal(workQueueRes.meta.total ?? workQueueRes.data.length);
       } catch (assignErr) {
+        if (requestId !== requestSeqRef.current) return;
         setAssignments([]);
+        setAssignmentsTotal(null);
         setAssignmentsError(assignErr);
       }
     } catch (err) {
+      if (requestId !== requestSeqRef.current) return;
       setError(err);
     } finally {
-      setLoading(false);
+      if (requestId === requestSeqRef.current) {
+        setLoading(false);
+      }
     }
   }, [id]);
 
   useEffect(() => {
     loadEmployeeDetails();
   }, [loadEmployeeDetails]);
+
+  useSyncRefresh(
+    ['employees', 'assignments', 'employee_queue', 'employee_archive', 'distribution'],
+    loadEmployeeDetails
+  );
 
   const isActive = employee
     ? employee.is_active ?? employee.status === 'active'
@@ -130,6 +148,7 @@ export function EmployeeDetailsPage() {
         description: `${employee.name} is now ${nextActive ? 'active' : 'inactive'}.`,
       });
       setConfirmModalOpen(false);
+      emitDataChange('employee_updated');
     } catch (err) {
       setToggleError(
         toUserFriendlyErrorMessage(
@@ -257,7 +276,11 @@ export function EmployeeDetailsPage() {
                     Pending Workload
                   </span>
                   <span className="font-display text-[24px] font-semibold text-[#17243A] tabular-nums">
-                    {formatNumber(employee.pending_assignments_count ?? 0)}
+                    {formatNumber(
+                      employee.pending_assignments_count ??
+                        assignmentsTotal ??
+                        assignments.length
+                    )}
                   </span>
                 </div>
               </div>

@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useOutletContext, useParams } from 'react-router-dom';
 import { ApiError } from '../../api/client';
-import { getEmployeeById, getEmployees } from '../../api/employees.api';
+import { getAllEmployees, getEmployeeById } from '../../api/employees.api';
 import { AppShell } from '../../components/layout/AppShell';
 import type { Employee } from '../../types';
+import { useSyncRefresh } from '../../utils/dataSync';
 import { EmployeeAccountPage } from '../employee/EmployeeAccountPage';
 import { EmployeeCallArchivePage } from '../employee/EmployeeCallArchivePage';
 import { EmployeeDashboardPage } from '../employee/EmployeeDashboardPage';
@@ -33,9 +34,9 @@ export function AdminEmployeeWorkspaceShell() {
         resolvedEmployee = await getEmployeeById(id);
       } catch (singleErr) {
         if (singleErr instanceof ApiError && singleErr.isIntegrationPending) {
-          const listRes = await getEmployees({ per_page: 100 });
+          const allEmployees = await getAllEmployees();
           resolvedEmployee =
-            listRes.data.find((item) => String(item.id) === String(id)) || null;
+            allEmployees.find((item) => String(item.id) === String(id)) || null;
           if (!resolvedEmployee) {
             throw new ApiError(`Employee #${id} was not found.`, { status: 404 });
           }
@@ -55,6 +56,11 @@ export function AdminEmployeeWorkspaceShell() {
   useEffect(() => {
     loadEmployeeProfile();
   }, [loadEmployeeProfile]);
+
+  useSyncRefresh(
+    ['employees', 'employee_dashboard', 'employee_queue', 'employee_archive', 'distribution'],
+    loadEmployeeProfile
+  );
 
   return (
     <AppShell

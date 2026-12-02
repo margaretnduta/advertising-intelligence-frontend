@@ -2,7 +2,7 @@ import { apiRequest, normalizePaginatedResponse, toUserFriendlyErrorMessage } fr
 import {
   getAdminEmployeeDashboard,
   getAdminEmployeeWorkQueue,
-  getEmployees,
+  getAllEmployees,
 } from './employees.api';
 import type {
   AdminEmployeeQueueItem,
@@ -212,37 +212,7 @@ function toEmployeeQueueItem(raw: unknown): EmployeeQueueItem {
 }
 
 async function fetchAllActiveEmployees(): Promise<Employee[]> {
-  const firstPage = await getEmployees({
-    status: 'active',
-    page: 1,
-    per_page: 100,
-  });
-
-  const allEmployees = [...firstPage.data];
-  const lastPage = Math.max(1, firstPage.meta.last_page || 1);
-
-  if (lastPage > 1) {
-    const remainingPages = await Promise.all(
-      Array.from({ length: lastPage - 1 }, (_, idx) =>
-        getEmployees({
-          status: 'active',
-          page: idx + 2,
-          per_page: 100,
-        })
-      )
-    );
-    remainingPages.forEach((res) => {
-      allEmployees.push(...res.data);
-    });
-  }
-
-  const seen = new Set<number>();
-  return allEmployees.filter((emp) => {
-    const isActive = emp.is_active ?? emp.status === 'active';
-    if (!isActive || seen.has(emp.id)) return false;
-    seen.add(emp.id);
-    return true;
-  });
+  return getAllEmployees({ status: 'active' });
 }
 
 async function fetchAllAdminEmployeeWorkQueue(

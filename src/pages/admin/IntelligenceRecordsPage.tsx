@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowUpDown, Database, Eye, Search } from 'lucide-react';
 import { getIntelligenceRecords } from '../../api/records.api';
 import { RecordDetailsDrawer } from '../../components/modals/RecordDetailsDrawer';
@@ -7,6 +7,7 @@ import { StatusBadge } from '../../components/shared/StatusBadge';
 import { Pagination } from '../../components/tables/Pagination';
 import { useDebounce } from '../../hooks/useDebounce';
 import type { IntelligenceRecord, PaginationMeta } from '../../types';
+import { useSyncRefresh } from '../../utils/dataSync';
 import { formatAmount, formatNairobiDateTime } from '../../utils/formatters';
 
 export function IntelligenceRecordsPage() {
@@ -31,7 +32,10 @@ export function IntelligenceRecordsPage() {
   const [error, setError] = useState<unknown>(null);
   const [selectedRecord, setSelectedRecord] = useState<IntelligenceRecord | null>(null);
 
+  const requestSeqRef = useRef(0);
+
   const loadRecords = useCallback(async () => {
+    const requestId = ++requestSeqRef.current;
     setLoading(true);
     setError(null);
     try {
@@ -45,12 +49,16 @@ export function IntelligenceRecordsPage() {
         page,
         per_page: 20,
       });
+      if (requestId !== requestSeqRef.current) return;
       setRecords(result.data);
       setMeta(result.meta);
     } catch (err) {
+      if (requestId !== requestSeqRef.current) return;
       setError(err);
     } finally {
-      setLoading(false);
+      if (requestId === requestSeqRef.current) {
+        setLoading(false);
+      }
     }
   }, [
     debouncedSearch,
@@ -66,9 +74,25 @@ export function IntelligenceRecordsPage() {
     loadRecords();
   }, [loadRecords]);
 
+  useSyncRefresh(
+    ['records', 'assignments', 'distribution', 'marketing_activity', 'marketed_archive'],
+    loadRecords
+  );
+
   useEffect(() => {
     setPage(1);
   }, [debouncedSearch, assignmentFilter, statusFilter, amountGroupFilter]);
+
+  const hasFilters = Boolean(
+    search || assignmentFilter || statusFilter || amountGroupFilter
+  );
+
+  const clearFilters = () => {
+    setSearch('');
+    setAssignmentFilter('');
+    setStatusFilter('');
+    setAmountGroupFilter('');
+  };
 
   const toggleSort = (field: string) => {
     if (sortBy === field) {
@@ -136,15 +160,10 @@ export function IntelligenceRecordsPage() {
             />
           </div>
 
-          {(search || assignmentFilter || statusFilter || amountGroupFilter) && (
+          {hasFilters && (
             <button
               type="button"
-              onClick={() => {
-                setSearch('');
-                setAssignmentFilter('');
-                setStatusFilter('');
-                setAmountGroupFilter('');
-              }}
+              onClick={clearFilters}
               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[12px] font-medium text-[#718096] hover:text-[#17243A] hover:bg-[#F4F7FF] transition-colors cursor-pointer"
             >
               <span>Clear filters</span>
@@ -164,8 +183,27 @@ export function IntelligenceRecordsPage() {
         ) : records.length === 0 ? (
           <EmptyState
             icon={<Database className="w-5 h-5" />}
-            title="No intelligence records available"
-            description="No intelligence records have been added yet."
+            title={
+              hasFilters
+                ? 'No matching intelligence records'
+                : 'No intelligence records available'
+            }
+            description={
+              hasFilters
+                ? 'No records match your current search or filter criteria.'
+                : 'Upload a Sports369 CSV file in Import & Distribution to add customer records.'
+            }
+            action={
+              hasFilters ? (
+                <button
+                  type="button"
+                  onClick={clearFilters}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-[#E5EAF2] bg-white text-[13px] font-medium text-[#17243A] hover:bg-[#F4F7FF] transition-colors cursor-pointer"
+                >
+                  Clear filters
+                </button>
+              ) : undefined
+            }
           />
         ) : (
           <>

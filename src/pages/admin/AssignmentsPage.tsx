@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { AlertTriangle, ClipboardCheck, RefreshCw, Search } from 'lucide-react';
 import { getAggregatedAssignmentsOverview } from '../../api/assignments.api';
@@ -8,6 +8,8 @@ import { StatusBadge } from '../../components/shared/StatusBadge';
 import { Pagination } from '../../components/tables/Pagination';
 import { useDebounce } from '../../hooks/useDebounce';
 import type { AggregatedAssignmentsOverview, PaginationMeta } from '../../types';
+import { computeQueueCapacityMetrics } from '../../utils/businessMetrics';
+import { useSyncRefresh } from '../../utils/dataSync';
 import {
   formatAmount,
   formatNairobiDate,
@@ -28,16 +30,23 @@ export function AssignmentsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
 
+  const requestSeqRef = useRef(0);
+
   const loadAssignments = useCallback(async () => {
+    const requestId = ++requestSeqRef.current;
     setLoading(true);
     setError(null);
     try {
       const result = await getAggregatedAssignmentsOverview();
+      if (requestId !== requestSeqRef.current) return;
       setData(result);
     } catch (err) {
+      if (requestId !== requestSeqRef.current) return;
       setError(err);
     } finally {
-      setLoading(false);
+      if (requestId === requestSeqRef.current) {
+        setLoading(false);
+      }
     }
   }, []);
 
@@ -45,27 +54,10 @@ export function AssignmentsPage() {
     loadAssignments();
   }, [loadAssignments, location.key]);
 
-  useEffect(() => {
-    const handleRefresh = () => {
-      loadAssignments();
-    };
-
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'visible') {
-        loadAssignments();
-      }
-    };
-
-    window.addEventListener('sports369:distribution-completed', handleRefresh);
-    window.addEventListener('focus', handleRefresh);
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-
-    return () => {
-      window.removeEventListener('sports369:distribution-completed', handleRefresh);
-      window.removeEventListener('focus', handleRefresh);
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
-    };
-  }, [loadAssignments]);
+  useSyncRefresh(
+    ['assignments', 'employees', 'distribution', 'employee_queue', 'employee_archive'],
+    loadAssignments
+  );
 
   useEffect(() => {
     setPage(1);
@@ -167,22 +159,25 @@ export function AssignmentsPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
-          {data && (
-            <>
-              <div className="bg-white rounded-xl border border-[#E5EAF2] px-4 py-2.5 flex items-center gap-2.5">
-                <span className="text-[12.5px] text-[#718096]">Active Employees</span>
-                <span className="font-mono text-[16px] font-semibold text-[#17243A] tabular-nums">
-                  {formatNumber(data.active_employees_count)}
-                </span>
-              </div>
-              <div className="bg-white rounded-xl border border-[#E5EAF2] px-4 py-2.5 flex items-center gap-2.5">
-                <span className="text-[12.5px] text-[#718096]">Active Queue Records</span>
-                <span className="font-mono text-[16px] font-semibold text-[#3979EF] tabular-nums">
-                  {formatNumber(data.total_active_queue_count)}
-                </span>
-              </div>
-            </>
-          )}
+          {data && (() => {
+            const capacity = computeQueueCapacityMetrics(data);
+            return (
+              <>
+                <div className="bg-white rounded-xl border border-[#E5EAF2] px-4 py-2.5 flex items-center gap-2.5">
+                  <span className="text-[12.5px] text-[#718096]">Active Employees</span>
+                  <span className="font-mono text-[16px] font-semibold text-[#17243A] tabular-nums">
+                    {formatNumber(capacity.activeEmployeesCount)}
+                  </span>
+                </div>
+                <div className="bg-white rounded-xl border border-[#E5EAF2] px-4 py-2.5 flex items-center gap-2.5">
+                  <span className="text-[12.5px] text-[#718096]">Active Queue</span>
+                  <span className="font-mono text-[16px] font-semibold text-[#3979EF] tabular-nums">
+                    {formatNumber(capacity.totalActiveQueueCount)} / {formatNumber(capacity.totalCapacity)}
+                  </span>
+                </div>
+              </>
+            );
+          })()}
           <button
             type="button"
             onClick={loadAssignments}

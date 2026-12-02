@@ -1,10 +1,11 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Eye, FileSearch, Search, X } from 'lucide-react';
 import { getAuditLogs } from '../../api/audit.api';
 import { EmptyState, ErrorState, TableSkeleton } from '../../components/shared/StatePanels';
 import { Pagination } from '../../components/tables/Pagination';
 import { useDebounce } from '../../hooks/useDebounce';
 import type { AuditLogEntry, PaginationMeta } from '../../types';
+import { useSyncRefresh } from '../../utils/dataSync';
 import { formatNairobiDateTime } from '../../utils/formatters';
 
 const REDACTED_KEYS = new Set([
@@ -54,7 +55,10 @@ export function AuditLogsPage() {
   const [error, setError] = useState<unknown>(null);
   const [selectedLog, setSelectedLog] = useState<AuditLogEntry | null>(null);
 
+  const requestSeqRef = useRef(0);
+
   const loadLogs = useCallback(async () => {
+    const requestId = ++requestSeqRef.current;
     setLoading(true);
     setError(null);
     try {
@@ -65,12 +69,16 @@ export function AuditLogsPage() {
         page,
         per_page: 20,
       });
+      if (requestId !== requestSeqRef.current) return;
       setLogs(result.data);
       setMeta(result.meta);
     } catch (err) {
+      if (requestId !== requestSeqRef.current) return;
       setError(err);
     } finally {
-      setLoading(false);
+      if (requestId === requestSeqRef.current) {
+        setLoading(false);
+      }
     }
   }, [debouncedSearch, entityType, actionFilter, page]);
 
@@ -78,11 +86,19 @@ export function AuditLogsPage() {
     loadLogs();
   }, [loadLogs]);
 
+  useSyncRefresh(['audit_logs'], loadLogs);
+
   useEffect(() => {
     setPage(1);
   }, [debouncedSearch, entityType, actionFilter]);
 
   const hasFilters = Boolean(search || actionFilter || entityType);
+
+  const clearFilters = () => {
+    setSearch('');
+    setActionFilter('');
+    setEntityType('');
+  };
 
   return (
     <div className="space-y-5">
@@ -132,11 +148,7 @@ export function AuditLogsPage() {
           {hasFilters && (
             <button
               type="button"
-              onClick={() => {
-                setSearch('');
-                setActionFilter('');
-                setEntityType('');
-              }}
+              onClick={clearFilters}
               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[12px] font-medium text-[#718096] hover:text-[#17243A] hover:bg-[#F4F7FF] transition-colors cursor-pointer"
             >
               <X className="w-3.5 h-3.5" />
@@ -157,8 +169,23 @@ export function AuditLogsPage() {
         ) : logs.length === 0 ? (
           <EmptyState
             icon={<FileSearch className="w-5 h-5" />}
-            title="No audit events logged"
-            description="Administrative and employee actions will appear here once recorded."
+            title={hasFilters ? 'No matching audit events' : 'No audit events logged'}
+            description={
+              hasFilters
+                ? 'No audit events match your current search, action, or entity filters.'
+                : 'Administrative and employee actions will appear here once recorded.'
+            }
+            action={
+              hasFilters ? (
+                <button
+                  type="button"
+                  onClick={clearFilters}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-[#E5EAF2] bg-white text-[13px] font-medium text-[#17243A] hover:bg-[#F4F7FF] transition-colors cursor-pointer"
+                >
+                  Clear filters
+                </button>
+              ) : undefined
+            }
           />
         ) : (
           <>

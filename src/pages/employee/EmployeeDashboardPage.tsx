@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowRight,
@@ -22,7 +22,7 @@ import type {
   EmployeeAssignmentItem,
   EmployeeDashboardData,
 } from '../../types';
-
+import { useSyncRefresh } from '../../utils/dataSync';
 import {
   buildTelHref,
   formatAmount,
@@ -56,13 +56,17 @@ export function EmployeeDashboardPage({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
 
+  const requestSeqRef = useRef(0);
+
   const loadDashboard = useCallback(async () => {
+    const requestId = ++requestSeqRef.current;
     setLoading(true);
     setError(null);
 
     try {
       if (isAdminScoped && employeeId !== undefined) {
         const result = await getAdminEmployeeDashboard(employeeId);
+        if (requestId !== requestSeqRef.current) return;
         setData(result);
 
         if (result.employee) {
@@ -71,18 +75,27 @@ export function EmployeeDashboardPage({
         }
       } else {
         const result = await getEmployeeDashboard();
+        if (requestId !== requestSeqRef.current) return;
         setData(result);
       }
     } catch (err) {
+      if (requestId !== requestSeqRef.current) return;
       setError(err);
     } finally {
-      setLoading(false);
+      if (requestId === requestSeqRef.current) {
+        setLoading(false);
+      }
     }
   }, [employeeId, isAdminScoped, onEmployeeLoaded]);
 
   useEffect(() => {
     loadDashboard();
   }, [loadDashboard]);
+
+  useSyncRefresh(
+    ['employee_dashboard', 'employee_queue', 'employee_archive', 'distribution'],
+    loadDashboard
+  );
 
   const showCompletedToday =
     data?.completed_today_count !== undefined &&
