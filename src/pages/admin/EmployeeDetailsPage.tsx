@@ -1,0 +1,425 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import {
+  ArrowLeft,
+  AtSign,
+  Calendar,
+  ClipboardCheck,
+  KeyRound,
+  LayoutDashboard,
+  Mail,
+  Shield,
+  UserCheck,
+  UserX,
+} from 'lucide-react';
+import { getAssignmentsOverview } from '../../api/assignments.api';
+import { ApiError } from '../../api/client';
+import {
+  getEmployeeById,
+  getEmployees,
+  updateEmployeeStatus,
+} from '../../api/employees.api';
+import { ChangeEmployeePasswordModal } from '../../components/modals/ChangeEmployeePasswordModal';
+import { ConfirmStatusModal } from '../../components/modals/ConfirmStatusModal';
+import { EmptyState, ErrorState, TableSkeleton } from '../../components/shared/StatePanels';
+import { StatusBadge } from '../../components/shared/StatusBadge';
+import { useAuth } from '../../context/AuthContext';
+import { useToast } from '../../context/ToastContext';
+import type { AssignmentItem, Employee } from '../../types';
+import {
+  formatAmount,
+  formatNairobiDate,
+  formatNairobiDateTime,
+  formatNumber,
+  getInitials,
+} from '../../utils/formatters';
+
+export function EmployeeDetailsPage() {
+  const { id } = useParams<{ id: string }>();
+  const { user: currentUser } = useAuth();
+  const { showToast } = useToast();
+
+  const [employee, setEmployee] = useState<Employee | null>(null);
+  const [assignments, setAssignments] = useState<AssignmentItem[]>([]);
+  const [assignmentsPending, setAssignmentsPending] = useState(false);
+
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<unknown>(null);
+
+  const [confirmModalOpen, setConfirmModalOpen] = useState(false);
+  const [toggling, setToggling] = useState(false);
+  const [toggleError, setToggleError] = useState<string | null>(null);
+  const [passwordModalOpen, setPasswordModalOpen] = useState(false);
+
+  const loadEmployeeDetails = useCallback(async () => {
+    if (!id) return;
+    setLoading(true);
+    setError(null);
+    setAssignmentsPending(false);
+
+    try {
+      let resolvedEmployee: Employee | null = null;
+      try {
+        resolvedEmployee = await getEmployeeById(id);
+      } catch (singleErr) {
+        if (singleErr instanceof ApiError && singleErr.isIntegrationPending) {
+          const listRes = await getEmployees({ per_page: 100 });
+          resolvedEmployee =
+            listRes.data.find((item) => String(item.id) === String(id)) || null;
+          if (!resolvedEmployee) {
+            throw new ApiError(`Employee #${id} was not found.`, { status: 404 });
+          }
+        } else {
+          throw singleErr;
+        }
+      }
+
+      setEmployee(resolvedEmployee);
+
+      try {
+        const assignmentsRes = await getAssignmentsOverview({
+          employee_id: id,
+          per_page: 20,
+        });
+        setAssignments(assignmentsRes.assignments.data);
+      } catch (assignErr) {
+        if (assignErr instanceof ApiError && assignErr.isIntegrationPending) {
+          setAssignmentsPending(true);
+        }
+      }
+    } catch (err) {
+      setError(err);
+    } finally {
+      setLoading(false);
+    }
+  }, [id]);
+
+  useEffect(() => {
+    loadEmployeeDetails();
+  }, [loadEmployeeDetails]);
+
+  const isActive = employee
+    ? employee.is_active ?? employee.status === 'active'
+    : false;
+  const isSelf = Boolean(currentUser && employee && employee.id === currentUser.id);
+
+  const handleConfirmToggle = async () => {
+    if (!employee || toggling) return;
+    if (isActive && isSelf) {
+      setToggleError('You cannot deactivate your own account.');
+      return;
+    }
+
+    const nextActive = !isActive;
+    setToggling(true);
+    setToggleError(null);
+
+    try {
+      const updated = await updateEmployeeStatus(employee.id, nextActive);
+      setEmployee((prev) =>
+        prev
+          ? {
+              ...prev,
+              ...updated,
+              is_active: updated.is_active ?? nextActive,
+              status: nextActive ? 'active' : 'inactive',
+            }
+          : null
+      );
+      showToast({
+        variant: 'success',
+        title: `Employee ${nextActive ? 'activated' : 'deactivated'}`,
+        description: `${employee.name} is now ${nextActive ? 'active' : 'inactive'}.`,
+      });
+      setConfirmModalOpen(false);
+    } catch (err) {
+      setToggleError(
+        err instanceof Error
+          ? err.message
+          : 'Unable to update employee account status.'
+      );
+    } finally {
+      setToggling(false);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <Link
+            to="/admin/employees"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#E5EAF2] bg-white text-[13px] font-medium text-[#17243A] hover:bg-[#F4F7FF] transition-colors"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>Back to Employees</span>
+          </Link>
+        </div>
+
+        {employee && (
+          <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
+            <Link
+              to={`/admin/employees/${employee.id}/dashboard`}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-[#3979EF] text-white text-[13px] font-semibold tracking-wide hover:bg-[#2C67D6] transition-colors whitespace-nowrap"
+            >
+              <LayoutDashboard className="w-4 h-4" />
+              <span>VIEW DASHBOARD</span>
+            </Link>
+
+            <button
+              type="button"
+              onClick={() => setPasswordModalOpen(true)}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl border border-[#E5EAF2] bg-white text-[13px] font-semibold tracking-wide text-[#17243A] hover:bg-[#F4F7FF] transition-colors whitespace-nowrap cursor-pointer"
+            >
+              <KeyRound className="w-4 h-4 text-[#3979EF]" />
+              <span>CHANGE PASSWORD</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={isActive && isSelf}
+              title={
+                isActive && isSelf
+                  ? 'You cannot deactivate your own account'
+                  : undefined
+              }
+              onClick={() => {
+                setToggleError(null);
+                setConfirmModalOpen(true);
+              }}
+              className={`inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl border text-[13px] font-medium transition-colors disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap ${
+                isActive
+                  ? 'border-[#DC5656]/25 bg-white text-[#DC5656] hover:bg-[#FEF2F2]'
+                  : 'border-[#16A36A]/25 bg-white text-[#16A36A] hover:bg-[#ECFDF5]'
+              }`}
+            >
+              {isActive ? (
+                <>
+                  <UserX className="w-4 h-4" />
+                  <span>Deactivate Employee</span>
+                </>
+              ) : (
+                <>
+                  <UserCheck className="w-4 h-4" />
+                  <span>Activate Employee</span>
+                </>
+              )}
+            </button>
+          </div>
+        )}
+      </div>
+
+      {loading ? (
+        <div className="bg-white rounded-2xl border border-[#E5EAF2] p-6">
+          <TableSkeleton rows={5} columns={3} />
+        </div>
+      ) : Boolean(error) ? (
+        <ErrorState
+          error={error}
+          onRetry={loadEmployeeDetails}
+        />
+      ) : !employee ? (
+        <EmptyState
+          title="Employee not found"
+          description="The requested employee profile could not be located."
+        />
+      ) : (
+        <>
+          <section className="bg-white rounded-2xl border border-[#E5EAF2] p-6 shadow-[0_2px_10px_rgba(23,36,58,0.03)]">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-5 pb-6 border-b border-[#E5EAF2]">
+              <div className="flex items-center gap-4 min-w-0">
+                <div className="w-14 h-14 rounded-full bg-[#3979EF] text-white font-display text-[18px] font-semibold flex items-center justify-center shrink-0">
+                  {getInitials(employee.name)}
+                </div>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <h2 className="font-display text-[21px] font-semibold text-[#17243A] truncate">
+                      {employee.name}
+                    </h2>
+                    <StatusBadge status={isActive ? 'active' : 'inactive'} />
+                  </div>
+                  <p className="font-mono text-[13px] text-[#718096] mt-0.5 truncate">
+                    {employee.username || employee.email || `Employee #${employee.id}`}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3 shrink-0">
+                <Link
+                  to={`/admin/employees/${employee.id}/dashboard`}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-[#3979EF]/30 bg-[#F4F7FF] text-[#3979EF] text-[12.5px] font-semibold tracking-wide hover:bg-[#3979EF] hover:text-white transition-colors whitespace-nowrap"
+                >
+                  <LayoutDashboard className="w-4 h-4" />
+                  <span>VIEW DASHBOARD</span>
+                </Link>
+
+                <div className="bg-[#F4F7FF] rounded-xl border border-[#E5EAF2] px-5 py-3 shrink-0">
+                  <span className="block text-[11.5px] font-medium text-[#718096]">
+                    Pending Workload
+                  </span>
+                  <span className="font-display text-[24px] font-semibold text-[#17243A] tabular-nums">
+                    {formatNumber(employee.pending_assignments_count ?? 0)}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-5 pt-5 text-[13.5px]">
+              <div className="flex items-start gap-3">
+                <AtSign className="w-4 h-4 text-[#3979EF] mt-0.5 shrink-0" />
+                <div className="min-w-0">
+                  <span className="block text-[12px] text-[#718096]">Username</span>
+                  <span className="font-mono font-medium text-[#17243A] break-all">
+                    {employee.username || '—'}
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex items-start gap-3">
+                <Mail className="w-4 h-4 text-[#3979EF] mt-0.5 shrink-0" />
+                <div className="min-w-0">
+                  <span className="block text-[12px] text-[#718096]">Email Address</span>
+                  <span className="font-medium text-[#17243A] break-all">
+                    {employee.email || 'Not provided'}
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex items-start gap-3">
+                <Shield className="w-4 h-4 text-[#3979EF] mt-0.5 shrink-0" />
+                <div>
+                  <span className="block text-[12px] text-[#718096]">Account Role</span>
+                  <span className="font-medium text-[#17243A] capitalize">
+                    {employee.role || 'Employee'}
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex items-start gap-3">
+                <Calendar className="w-4 h-4 text-[#3979EF] mt-0.5 shrink-0" />
+                <div>
+                  <span className="block text-[12px] text-[#718096]">Date Created</span>
+                  <span className="font-medium text-[#17243A] tabular-nums">
+                    {formatNairobiDate(employee.created_at)}
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex items-start gap-3">
+                <ClipboardCheck className="w-4 h-4 text-[#3979EF] mt-0.5 shrink-0" />
+                <div>
+                  <span className="block text-[12px] text-[#718096]">Distribution</span>
+                  <span className="font-medium text-[#17243A]">
+                    {isActive ? 'Eligible for allocation' : 'Paused (Inactive)'}
+                  </span>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section className="bg-white rounded-2xl border border-[#E5EAF2] shadow-[0_2px_10px_rgba(23,36,58,0.03)] overflow-hidden">
+            <div className="px-6 py-4 border-b border-[#E5EAF2] flex items-center justify-between gap-3">
+              <div>
+                <h3 className="font-display text-[16px] font-semibold text-[#17243A]">
+                  Assignment Information
+                </h3>
+                <p className="text-[12.5px] text-[#718096] mt-0.5">
+                  Current assigned intelligence records held by this employee
+                </p>
+              </div>
+              <Link
+                to="/admin/assignments"
+                className="text-[13px] font-medium text-[#3979EF] hover:text-[#2C67D6] whitespace-nowrap"
+              >
+                All Assignments
+              </Link>
+            </div>
+
+            {assignmentsPending ? (
+              <EmptyState
+                icon={<ClipboardCheck className="w-5 h-5" />}
+                title="Assignments unavailable"
+                description="Detailed assignment information for this employee is currently unavailable."
+              />
+            ) : assignments.length === 0 ? (
+              <EmptyState
+                icon={<ClipboardCheck className="w-5 h-5" />}
+                title="No pending assignments"
+                description="This employee currently has no pending records assigned."
+              />
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="border-b border-[#E5EAF2] bg-[#F4F7FF]/60 text-[12px] font-semibold text-[#718096]">
+                      <th className="py-3 px-5">Record</th>
+                      <th className="py-3 px-4">Reference</th>
+                      <th className="py-3 px-4 text-right">Amount</th>
+                      <th className="py-3 px-4">Assigned At (EAT)</th>
+                      <th className="py-3 px-5">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#E5EAF2] text-[13.5px]">
+                    {assignments.map((item) => (
+                      <tr key={item.id} className="hover:bg-[#F4F7FF]/50 transition-colors">
+                        <td className="py-3.5 px-5">
+                          <p className="font-medium text-[#17243A]">
+                            {item.record?.name || `Record #${item.record_id}`}
+                          </p>
+                          {item.record?.phone && (
+                            <p className="font-mono text-[12px] text-[#718096] tabular-nums">
+                              {item.record.phone}
+                            </p>
+                          )}
+                        </td>
+                        <td className="py-3.5 px-4 font-mono text-[12.5px] text-[#526075] tabular-nums">
+                          {item.record?.ref_no || '—'}
+                        </td>
+                        <td className="py-3.5 px-4 text-right font-mono font-medium text-[#17243A] tabular-nums">
+                          {formatAmount(item.record?.amount)}
+                        </td>
+                        <td className="py-3.5 px-4 text-[#526075] tabular-nums whitespace-nowrap">
+                          {formatNairobiDateTime(item.assigned_at || item.work_date)}
+                        </td>
+                        <td className="py-3.5 px-5">
+                          <StatusBadge status={item.assignment_status} />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        </>
+      )}
+
+      <ConfirmStatusModal
+        employee={confirmModalOpen ? employee : null}
+        nextActive={!isActive}
+        submitting={toggling}
+        error={toggleError}
+        onCancel={() => {
+          if (!toggling) {
+            setConfirmModalOpen(false);
+            setToggleError(null);
+          }
+        }}
+        onConfirm={handleConfirmToggle}
+      />
+
+      <ChangeEmployeePasswordModal
+        employee={passwordModalOpen ? employee : null}
+        onClose={() => setPasswordModalOpen(false)}
+        onSuccess={(updatedEmployee) => {
+          setPasswordModalOpen(false);
+          showToast({
+            variant: 'success',
+            title: 'Employee password updated',
+            description: `Password updated for ${updatedEmployee.name} (${updatedEmployee.username || updatedEmployee.email || `#${updatedEmployee.id}`}). Securely share the new credential with the employee.`,
+          });
+        }}
+      />
+    </div>
+  );
+}

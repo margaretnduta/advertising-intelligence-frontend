@@ -1,0 +1,6 @@
+{
+  "name": "Advertising Intelligence",
+  "description": "Advertising Intelligence & Marketing Tracker for automated record ingestion, employee assignment oversight, and marketing activity tracking.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
